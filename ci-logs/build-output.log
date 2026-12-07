@@ -10,8 +10,8 @@ For more details see https://docs.gradle.org/9.3.1/release-notes.html
 
 Starting a Gradle Daemon (subsequent builds will be faster)
 Calculating task graph as no cached configuration is available for tasks: assembleRelease
-> Task :app:preBuild UP-TO-DATE
 > Task :app:generateReleaseAssets UP-TO-DATE
+> Task :app:preBuild UP-TO-DATE
 > Task :app:preReleaseBuild UP-TO-DATE
 > Task :app:processReleaseGoogleServices FROM-CACHE
 > Task :app:generateReleaseBuildConfig FROM-CACHE
@@ -22,33 +22,33 @@ Calculating task graph as no cached configuration is available for tasks: assemb
 > Task :app:checkReleaseAarMetadata
 > Task :app:mapReleaseSourceSetPaths
 > Task :app:compileReleaseNavigationResources FROM-CACHE
-> Task :app:checkReleaseDuplicateClasses
-> Task :app:createReleaseCompatibleScreenManifests
-> Task :app:extractDeepLinksRelease FROM-CACHE
 > Task :app:mergeReleaseJniLibFolders
 > Task :app:parseReleaseLocalResources FROM-CACHE
 > Task :app:generateReleaseRFile FROM-CACHE
+> Task :app:checkReleaseDuplicateClasses
+> Task :app:createReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksRelease FROM-CACHE
+> Task :app:kspReleaseKotlin FROM-CACHE
 > Task :app:mergeReleaseResources FROM-CACHE
 > Task :app:desugarReleaseFileDependencies FROM-CACHE
 > Task :app:mergeReleaseStartupProfile
+> Task :app:mergeReleaseNativeLibs
 > Task :app:processReleaseMainManifest FROM-CACHE
-> Task :app:kspReleaseKotlin FROM-CACHE
 > Task :app:processReleaseManifest FROM-CACHE
 > Task :app:processReleaseManifestForPackage FROM-CACHE
-> Task :app:mergeReleaseNativeLibs
-> Task :app:processReleaseResources FROM-CACHE
-> Task :app:compileReleaseKotlin FROM-CACHE
 
 > Task :app:stripReleaseDebugSymbols
 Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libdatastore_shared_counter.so. Run with --info option to learn more.
 
 > Task :app:extractReleaseNativeSymbolTables FROM-CACHE
 > Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
-> Task :app:mergeExtDexRelease FROM-CACHE
+> Task :app:compileReleaseKotlin FROM-CACHE
 > Task :app:mergeReleaseArtProfile
+> Task :app:processReleaseResources FROM-CACHE
 > Task :app:mergeReleaseAssets
-> Task :app:extractProguardFiles
 > Task :app:compressReleaseAssets FROM-CACHE
+> Task :app:mergeExtDexRelease FROM-CACHE
+> Task :app:extractProguardFiles
 > Task :app:optimizeReleaseResources FROM-CACHE
 > Task :app:validateSigningRelease
 > Task :app:processReleaseJavaRes
@@ -58,11 +58,11 @@ Unable to strip the following libraries, packaging them as they are: libandroidx
 > Task :app:compileReleaseJavaWithJavac FROM-CACHE
 > Task :app:dexBuilderRelease FROM-CACHE
 > Task :app:mergeDexRelease FROM-CACHE
+> Task :app:mergeReleaseJavaResource
 > Task :app:mergeReleaseGlobalSynthetics FROM-CACHE
 > Task :app:compileReleaseArtProfile FROM-CACHE
 > Task :app:lintVitalAnalyzeRelease FROM-CACHE
 > Task :app:generateReleaseLintVitalReportModel
-> Task :app:mergeReleaseJavaResource
 > Task :app:lintVitalReportRelease
 > Task :app:lintVitalRelease
 > Task :app:packageRelease
