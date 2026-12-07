@@ -64,13 +64,13 @@ jobs:
         run: |
           mkdir -p ci-logs
           if [ -f ci-logs-build.log ]; then
-            cp ci-logs-build.log ci-logs/build-output.log
+            cp ci-logs-build.log ci-logs/repro-build-output.log
           fi
           rm -f ci-logs-build.log
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           paths=()
-          [ -d ci-logs ] && paths+=(ci-logs)
+          if [ -d ci-logs ]; then paths+=(ci-logs); fi
           if [ "${#paths[@]}" -gt 0 ]; then
             git add -A "${paths[@]}"
           fi
@@ -78,5 +78,15 @@ jobs:
             echo "No changes to commit"
           else
             git commit -m "ci: playback crash repro results [skip ci]"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            pushed=0
+            for i in 1 2 3; do
+              if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+                pushed=1
+                break
+              fi
+              git pull --rebase origin "${GITHUB_REF_NAME}" || true
+              sleep 5
+            done
+            [ "$pushed" = "1" ]
           fi
