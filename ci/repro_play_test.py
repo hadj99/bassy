@@ -40,9 +40,9 @@ def run(args, timeout=90):
         return 124, "", "timeout"
     log(f"$ {' '.join(args)} -> rc={p.returncode}")
     if p.stdout.strip():
-        log("  stdout: " + p.stdout.strip()[-1500:])
+        log("  stdout: " + p.stdout.strip()[-400:])
     if p.stderr.strip():
-        log("  stderr: " + p.stderr.strip()[-1500:])
+        log("  stderr: " + p.stderr.strip()[-400:])
     return p.returncode, p.stdout, p.stderr
 
 
@@ -128,10 +128,18 @@ def tap(x, y):
     adb("shell", "input", "tap", str(x), str(y))
 
 
-def current_focus():
+def app_is_foreground():
+    """True when our activity is the resumed/top activity."""
+    out = adb_out("shell", "dumpsys", "activity", "activities")
+    m = re.search(r"mResumedActivity: ActivityRecord\{[^}]*\}", out)
+    if m:
+        return PKG in m.group(0)
+    m = re.search(r"topResumedActivity=ActivityRecord\{[^}]*\}", out)
+    if m:
+        return PKG in m.group(0)
+    # Fallback: any window record for our package in the window dump.
     out = adb_out("shell", "dumpsys", "window", "windows")
-    m = re.search(r"mCurrentFocus=Window\{[^}]*\s+(\S+)/(\S+)", out)
-    return f"{m.group(1)}/{m.group(2)}" if m else ""
+    return f"u0 {PKG}/" in out
 
 
 def main():
@@ -176,11 +184,11 @@ def main():
     launched = False
     for _ in range(20):
         time.sleep(1)
-        if PKG in current_focus():
+        if app_is_foreground():
             launched = True
             break
     if not launched:
-        result["detail"] = f"app never came to foreground (focus={current_focus()})"
+        result["detail"] = "app never came to foreground"
         return finish(result)
     time.sleep(2.0)
 
