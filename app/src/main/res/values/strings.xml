@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">StudioRoom DSP</string>
+    <string name="nav_console">Console</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_queue">Queue</string>
+    <string name="action_ab_active">DSP ON</string>
+    <string name="action_ab_bypass">BYPASS</string>
+    <string name="label_studio_monitor_mode">STUDIO MONITOR MODE</string>
+    <string name="label_ab_compare">A/B MATCHED</string>
+    <string name="label_spectrum_analyzer">FREQUENCY SPECTRUM • RAW vs PROCESSED</string>
+    <string name="label_vectorscope">STEREO VECTORSCOPE</string>
+    <string name="label_phase_corr">PHASE</string>
+    <string name="label_limiter_gr">LIMITER GR</string>
+    <string name="label_crossfeed">Crossfeed Amount</string>
+    <string name="label_room_space">Room Space / Reflections</string>
+    <string name="label_reverb_amount">Studio Reverb Mix</string>
+    <string name="label_reverb_decay">Reverb Decay</string>
+    <string name="label_stereo_width">Stereo Width</string>
+    <string name="label_sub_bass">Sub-Bass Tightness &amp; Depth</string>
+    <string name="label_presence">Presence / Clarity</string>
+    <string name="label_music_speed">Music Speed</string>
+    <string name="label_pitch_shift">Pitch Shift</string>
+    <string name="label_link_pitch_speed">Link Pitch &amp; Speed</string>
+    <string name="library_search_hint">Search tracks, artists, albums, folders…</string>
+    <string name="permission_audio_title">Local Audio Access</string>
+    <string name="permission_audio_body">Grant audio library permission to index MP3, FLAC, WAV, OGG, M4A, AAC, and OPUS files on your phone, or pick a folder directly.</string>
+    <string name="action_grant_permission">Scan Device Music</string>
+    <string name="action_pick_folder">Pick Folder</string>
+    <string name="action_open_file">Open File</string>
+    <string name="empty_library_title">No Local Audio Indexed</string>
+    <string name="empty_library_subtitle">Scan your device music library or open local audio files directly.</string>
+    <string name="empty_queue_title">Queue Is Empty</string>
+    <string name="empty_queue_subtitle">Tap any track from your Library to begin studio monitor playback.</string>
+</resources>

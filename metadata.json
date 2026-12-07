@@ -1,0 +1,6 @@
+{
+  "name": "StudioRoom DSP",
+  "description": "Local music player with real-time studio reference monitor simulation, crossfeed, early reflections, look-ahead limiter, and live visualizers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
