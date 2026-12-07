@@ -1,0 +1,33 @@
+STATUS: FAILED
+DETAIL: failed to launch app
+
+$ adb wait-for-device -> rc=0
+$ adb shell getprop sys.boot_completed -> rc=0
+  stdout: 1
+$ adb shell pm grant com.aistudio.studioroomdsp.qvxkmp android.permission.READ_MEDIA_AUDIO -> rc=0
+$ adb shell pm grant com.aistudio.studioroomdsp.qvxkmp android.permission.POST_NOTIFICATIONS -> rc=0
+$ adb push /tmp/studio_tone_test.wav /sdcard/Music/studio_tone_test.wav -> rc=0
+  stderr: /tmp/studio_tone_test.wav: 1 file pushed, 0 skipped. 14.0 MB/s (529244 bytes in 0.036s)
+$ adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Music/studio_tone_test.wav -> rc=0
+  stdout: Broadcasting: Intent { act=android.intent.action.MEDIA_SCANNER_SCAN_FILE dat=file:///... flg=0x400000 }
+Broadcast completed: result=0
+$ adb shell content query --uri content://media/external/audio/media --projection title -> rc=0
+  stdout: Row: 0 title=studio_tone_test
+tone found in MediaStore after scan broadcast
+$ adb logcat -c -> rc=0
+$ adb shell am force-stop com.aistudio.studioroomdsp.qvxkmp -> rc=0
+$ adb shell monkey -p com.aistudio.studioroomdsp.qvxkmp -c android.intent.category.LAUNCHER 1 -> rc=252
+  stdout: bash arg: -p
+  bash arg: com.aistudio.studioroomdsp.qvxkmp
+  bash arg: -c
+  bash arg: android.intent.category.LAUNCHER
+  bash arg: 1
+** No activities found to run, monkey aborted.
+  stderr: args: [-p, com.aistudio.studioroomdsp.qvxkmp, -c, android.intent.category.LAUNCHER, 1]
+ arg: "-p"
+ arg: "com.aistudio.studioroomdsp.qvxkmp"
+ arg: "-c"
+ arg: "android.intent.category.LAUNCHER"
+ arg: "1"
+data="com.aistudio.studioroomdsp.qvxkmp"
+data="android.intent.category.LAUNCHER"
