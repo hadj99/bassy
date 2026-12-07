@@ -22,20 +22,21 @@ Calculating task graph as no cached configuration is available for tasks: assemb
 > Task :app:checkReleaseAarMetadata
 > Task :app:mapReleaseSourceSetPaths
 > Task :app:compileReleaseNavigationResources FROM-CACHE
-> Task :app:mergeReleaseJniLibFolders
-> Task :app:parseReleaseLocalResources FROM-CACHE
-> Task :app:generateReleaseRFile FROM-CACHE
 > Task :app:checkReleaseDuplicateClasses
 > Task :app:createReleaseCompatibleScreenManifests
 > Task :app:extractDeepLinksRelease FROM-CACHE
+> Task :app:mergeReleaseJniLibFolders
+> Task :app:parseReleaseLocalResources FROM-CACHE
+> Task :app:generateReleaseRFile FROM-CACHE
 > Task :app:mergeReleaseResources FROM-CACHE
 > Task :app:desugarReleaseFileDependencies FROM-CACHE
 > Task :app:mergeReleaseStartupProfile
-> Task :app:kspReleaseKotlin FROM-CACHE
-> Task :app:mergeReleaseNativeLibs
 > Task :app:processReleaseMainManifest FROM-CACHE
+> Task :app:kspReleaseKotlin FROM-CACHE
 > Task :app:processReleaseManifest FROM-CACHE
 > Task :app:processReleaseManifestForPackage FROM-CACHE
+> Task :app:mergeReleaseNativeLibs
+> Task :app:processReleaseResources FROM-CACHE
 > Task :app:compileReleaseKotlin FROM-CACHE
 
 > Task :app:stripReleaseDebugSymbols
@@ -43,18 +44,17 @@ Unable to strip the following libraries, packaging them as they are: libandroidx
 
 > Task :app:extractReleaseNativeSymbolTables FROM-CACHE
 > Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
-> Task :app:mergeReleaseArtProfile
 > Task :app:mergeExtDexRelease FROM-CACHE
-> Task :app:processReleaseResources FROM-CACHE
-> Task :app:extractProguardFiles
+> Task :app:mergeReleaseArtProfile
 > Task :app:mergeReleaseAssets
-> Task :app:processReleaseJavaRes
+> Task :app:extractProguardFiles
 > Task :app:compressReleaseAssets FROM-CACHE
 > Task :app:optimizeReleaseResources FROM-CACHE
 > Task :app:validateSigningRelease
+> Task :app:processReleaseJavaRes
 > Task :app:writeReleaseAppMetadata
-> Task :app:writeReleaseSigningConfigVersions
 > Task :app:extractReleaseVersionControlInfo
+> Task :app:writeReleaseSigningConfigVersions
 > Task :app:compileReleaseJavaWithJavac FROM-CACHE
 > Task :app:dexBuilderRelease FROM-CACHE
 > Task :app:mergeDexRelease FROM-CACHE
