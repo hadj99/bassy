@@ -20,36 +20,36 @@ Calculating task graph as no cached configuration is available for tasks: assemb
 > Task :app:javaPreCompileRelease FROM-CACHE
 > Task :app:processReleaseNavigationResources FROM-CACHE
 > Task :app:checkReleaseAarMetadata
+> Task :app:checkReleaseDuplicateClasses
 > Task :app:mapReleaseSourceSetPaths
 > Task :app:compileReleaseNavigationResources FROM-CACHE
+> Task :app:createReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksRelease FROM-CACHE
 > Task :app:mergeReleaseJniLibFolders
 > Task :app:parseReleaseLocalResources FROM-CACHE
 > Task :app:generateReleaseRFile FROM-CACHE
-> Task :app:checkReleaseDuplicateClasses
-> Task :app:createReleaseCompatibleScreenManifests
-> Task :app:extractDeepLinksRelease FROM-CACHE
-> Task :app:kspReleaseKotlin FROM-CACHE
-> Task :app:mergeReleaseNativeLibs
-> Task :app:mergeReleaseResources FROM-CACHE
 > Task :app:processReleaseMainManifest FROM-CACHE
-> Task :app:desugarReleaseFileDependencies FROM-CACHE
-> Task :app:mergeReleaseStartupProfile
+> Task :app:mergeReleaseNativeLibs
+> Task :app:kspReleaseKotlin FROM-CACHE
 > Task :app:processReleaseManifest FROM-CACHE
 > Task :app:processReleaseManifestForPackage FROM-CACHE
+> Task :app:desugarReleaseFileDependencies FROM-CACHE
+> Task :app:mergeReleaseStartupProfile
+> Task :app:mergeReleaseResources FROM-CACHE
 > Task :app:compileReleaseKotlin FROM-CACHE
 
 > Task :app:stripReleaseDebugSymbols
 Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libdatastore_shared_counter.so. Run with --info option to learn more.
 
-> Task :app:processReleaseResources FROM-CACHE
 > Task :app:extractReleaseNativeSymbolTables FROM-CACHE
 > Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:mergeReleaseArtProfile
+> Task :app:processReleaseResources FROM-CACHE
 > Task :app:mergeReleaseAssets
 > Task :app:compressReleaseAssets FROM-CACHE
-> Task :app:mergeReleaseArtProfile
+> Task :app:extractReleaseVersionControlInfo
 > Task :app:extractProguardFiles
 > Task :app:processReleaseJavaRes
-> Task :app:extractReleaseVersionControlInfo
 > Task :app:optimizeReleaseResources FROM-CACHE
 > Task :app:validateSigningRelease
 > Task :app:writeReleaseAppMetadata
@@ -69,6 +69,6 @@ Unable to strip the following libraries, packaging them as they are: libandroidx
 > Task :app:assembleRelease
 > Task :app:createReleaseApkListingFileRedirect
 
-BUILD SUCCESSFUL in 16s
+BUILD SUCCESSFUL in 22s
 50 actionable tasks: 22 executed, 28 from cache
 Configuration cache entry stored.
