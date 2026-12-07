@@ -26,12 +26,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          APK=dist/StudioRoomDSP-1.0.apk
-          test -f "$APK" || { echo "::error::APK missing from dist/"; exit 1; }
+          APK=$(ls dist/StudioRoomDSP-*.apk 2>/dev/null | grep -v '\.part_' | head -n1)
+          test -n "$APK" -a -f "$APK" || { echo "::error::APK missing from dist/"; exit 1; }
           SHA=$(sha256sum "$APK" | cut -d' ' -f1)
           TAG="$GITHUB_REF_NAME"
           NOTES=$(cat <<EOF
-          StudioRoom DSP v1.0 - local music player with real-time studio reference monitor simulation, crossfeed, early reflections, look-ahead limiter, and live visualizers.
+          StudioRoom DSP ${TAG} - local music player with real-time studio reference monitor simulation, crossfeed, early reflections, look-ahead limiter, and live visualizers.
 
           **SHA-256:** \`$SHA\`
           **Requires:** Android 7.0+ (minSdk 24)
@@ -43,7 +43,7 @@ jobs:
             gh release upload "$TAG" "$APK" dist/BUILD_INFO.txt --clobber
           else
             gh release create "$TAG" "$APK" dist/BUILD_INFO.txt \
-              --title "StudioRoom DSP v1.0" \
+              --title "StudioRoom DSP ${TAG}" \
               --notes "$NOTES"
           fi
           gh release view "$TAG" --json tagName,assets --jq '{tag: .tagName, assets: [.assets[] | {name: .name, size: .size}]}'

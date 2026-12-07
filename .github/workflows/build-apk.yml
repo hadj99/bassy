@@ -67,18 +67,23 @@ jobs:
           SHA=$(sha256sum "$APK" | cut -d' ' -f1)
           SIZE=$(stat -c%s "$APK")
           echo "APK size=$SIZE sha256=$SHA"
-          rm -f dist/StudioRoomDSP-1.0.apk dist/StudioRoomDSP-1.0.apk.part_*
+          VER=$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          [ -n "$VER" ] || VER="0.0"
+          NAME="StudioRoomDSP-${VER}.apk"
+          echo "Publishing as $NAME"
+          rm -f dist/StudioRoomDSP-*.apk dist/StudioRoomDSP-*.apk.part_*
           {
             echo "SHA256=$SHA"
             echo "SIZE=$SIZE"
+            echo "VERSION=$VER"
             echo "SOURCE=$(basename "$APK")"
           } > dist/BUILD_INFO.txt
           if [ "$SIZE" -gt 95000000 ]; then
             echo "APK is larger than 95 MB - splitting into parts for git transport"
-            split -b 40m -d -a 2 "$APK" dist/StudioRoomDSP-1.0.apk.part_
-            echo "PARTS=$(ls dist/StudioRoomDSP-1.0.apk.part_* | wc -l)" >> dist/BUILD_INFO.txt
+            split -b 40m -d -a 2 "$APK" "dist/${NAME}.part_"
+            echo "PARTS=$(ls "dist/${NAME}.part_"* | wc -l)" >> dist/BUILD_INFO.txt
           else
-            cp "$APK" dist/StudioRoomDSP-1.0.apk
+            cp "$APK" "dist/${NAME}"
           fi
           ls -la dist/
 
@@ -88,7 +93,9 @@ jobs:
         run: |
           APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -1)
           echo "Using $APKSIGNER"
-          "$APKSIGNER" verify --print-certs -v dist/StudioRoomDSP-1.0.apk 2>&1 | tee -a ci-logs-build.log
+          VER=$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          [ -n "$VER" ] || VER="0.0"
+          "$APKSIGNER" verify --print-certs -v "dist/StudioRoomDSP-${VER}.apk" 2>&1 | tee -a ci-logs-build.log
 
       - name: Upload APK artifact
         if: success()
