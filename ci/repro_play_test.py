@@ -245,8 +245,11 @@ def main():
     else:
         result["status"] = "CRASHED"
         result["detail"] = (f"process alive={bool(alive)} fatal_exception={fatal}")
-        # Extract the stack trace for quick reading.
-        m = re.search(r"FATAL EXCEPTION.*?(?=\n\S|\Z)", crash_buf, re.S)
+        # Extract the stack trace for quick reading: FATAL EXCEPTION block
+        # runs until the first line that is not a timestamped logcat line.
+        m = re.search(r"FATAL EXCEPTION.*?(?=\n\d\d-\d\d |\Z)", crash_buf, re.S)
+        if not m:
+            m = re.search(r"FATAL EXCEPTION.*?(?=\n\S|\Z)", crash_buf, re.S)
         if m:
             with open(os.path.join(LOGDIR, "repro-stacktrace.txt"), "w") as f:
                 f.write(m.group(0)[:20000])

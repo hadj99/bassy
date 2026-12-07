@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- ExoPlayer's setWakeMode(WAKE_MODE_LOCAL) acquires a wake lock as soon
+         as playback starts; without this install-time permission the acquire
+         throws SecurityException and kills the process on the first play(). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <queries>
         <provider android:authorities="androidx.car.app.connection" />
