@@ -141,6 +141,12 @@ def main():
         result["detail"] = "emulator did not boot"
         return finish(result)
 
+    # Install the APK under test (release build from the Build APK step).
+    rc, out, err = adb("install", "-r", APK, timeout=180)
+    if rc != 0 or "Success" not in out:
+        result["detail"] = f"adb install failed (rc={rc}): {(out + err)[-500:]}"
+        return finish(result)
+
     # Runtime permissions up-front so no dialog blocks the UI.
     for perm in ("android.permission.READ_MEDIA_AUDIO",
                  "android.permission.POST_NOTIFICATIONS"):
@@ -154,6 +160,14 @@ def main():
     adb("shell", "am", "force-stop", PKG)
     rc, _, _ = adb("shell", "monkey", "-p", PKG, "-c",
                    "android.intent.category.LAUNCHER", "1")
+    if rc != 0:
+        # Fallback: resolve the launcher component explicitly.
+        brief = adb_out("shell", "cmd", "package", "resolve-activity", "--brief", PKG)
+        lines = [l.strip() for l in brief.splitlines() if l.strip()]
+        comp = next((l for l in reversed(lines) if "/" in l), "")
+        if comp:
+            log(f"monkey failed; starting {comp} via am start")
+            rc, _, _ = adb("shell", "am", "start", "-n", comp)
     if rc != 0:
         result["detail"] = "failed to launch app"
         return finish(result)
