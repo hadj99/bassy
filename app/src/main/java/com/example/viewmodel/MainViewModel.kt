@@ -216,12 +216,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _autoDuckOn = MutableStateFlow(false)
     val autoDuckOn: StateFlow<Boolean> = _autoDuckOn.asStateFlow()
 
-    private val _freezeLevel = MutableStateFlow(0.55f)
-    val freezeLevel: StateFlow<Float> = _freezeLevel.asStateFlow()
-
-    private val _freezeOn = MutableStateFlow(false)
-    val freezeOn: StateFlow<Boolean> = _freezeOn.asStateFlow()
-
     private var fxSaveJob: Job? = null
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -277,8 +271,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _hapticsOn.value = fx.hapticsOn
             _hapticsLevel.value = fx.hapticsLevel.coerceIn(0f, 1f)
             _headTrackOn.value = fx.headTrackOn
-            _freezeLevel.value = fx.freezeLevel.coerceIn(0f, 1f)
-            dspEngine.freezeLevel = _freezeLevel.value
             if (fx.autoDuckOn) {
                 // Restarts capture when RECORD_AUDIO is already granted;
                 // otherwise the state stays on and capture resumes on next grant.
@@ -563,7 +555,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- FX & Feel: theme, haptics, head tracking, auto-duck, freeze pad ---
+    // --- FX & Feel: theme, haptics, head tracking, auto-duck ---
 
     fun setTheme(theme: StudioTheme) {
         _theme.value = theme
@@ -638,36 +630,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         persistFx()
     }
 
-    fun toggleFreeze() {
-        if (_freezeOn.value) {
-            dspEngine.unfreeze()
-            _freezeOn.value = false
-        } else {
-            dspEngine.requestFreeze()
-            _freezeOn.value = true
-        }
-    }
-
-    fun setFreezeLevel(level: Float) {
-        _freezeLevel.value = level.coerceIn(0f, 1f)
-        dspEngine.freezeLevel = _freezeLevel.value
-        persistFx()
-    }
-
     private fun driveHaptics(t: DspTelemetry) {
         if (!_hapticsOn.value || !_playbackState.value.isPlaying) return
         val bass = max(t.rawSpectrum.getOrElse(0) { 0f },
             max(t.rawSpectrum.getOrElse(1) { 0f },
                 max(t.rawSpectrum.getOrElse(2) { 0f }, t.rawSpectrum.getOrElse(3) { 0f })))
-        val level = ((bass - 0.35f) / 0.55f).coerceIn(0f, 1f) * _hapticsLevel.value
-        if (level > 0.08f) {
-            val amp = (level * 255f).toInt().coerceIn(30, 255)
+        // Low threshold + high amplitude floor: every kick lands a solid rattle
+        // even at the default intensity (some phones need >50% duty to move).
+        if (bass > 0.22f) {
+            val norm = ((bass - 0.22f) / 0.78f).coerceIn(0f, 1f)
+            val amp = ((0.60f + 0.40f * norm) * _hapticsLevel.value * 255f)
+                .toInt().coerceIn(90, 255)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(VibrationEffect.createOneShot(55L, amp))
+                    vibrator.vibrate(VibrationEffect.createOneShot(60L, amp))
                 } else {
                     @Suppress("DEPRECATION")
-                    vibrator.vibrate(55L)
+                    vibrator.vibrate(60L)
                 }
             } catch (_: Throwable) {
                 // Some devices reject rapid retriggers; ignore.
@@ -685,8 +664,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     hapticsOn = _hapticsOn.value,
                     hapticsLevel = _hapticsLevel.value,
                     headTrackOn = _headTrackOn.value,
-                    autoDuckOn = _autoDuckOn.value,
-                    freezeLevel = _freezeLevel.value
+                    autoDuckOn = _autoDuckOn.value
                 )
             )
         }
@@ -834,6 +812,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         player.setMediaItems(mediaItems, clampedIndex, 0L)
         player.prepare()
         player.play()
+    }
+
+    /** Plays audio files directly from storage (file browser). */
+    fun playFiles(files: List<java.io.File>, startIndex: Int = 0) {
+        if (files.isEmpty()) return
+        val tracks = files.map { f ->
+            AudioTrack(
+                id = f.absolutePath.hashCode().toLong(),
+                contentUri = android.net.Uri.fromFile(f),
+                title = f.nameWithoutExtension,
+                artist = f.parentFile?.name ?: "Files",
+                album = "Direct Files",
+                albumId = 0L,
+                albumArtUri = null,
+                durationMs = 0L,
+                folderPath = f.parent ?: "",
+                folderName = f.parentFile?.name ?: "",
+                fileName = f.name,
+                formatLabel = f.extension.ifEmpty { "AUDIO" }.uppercase()
+            )
+        }
+        playTracks(tracks, startIndex)
     }
 
     fun togglePlayPause() {

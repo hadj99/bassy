@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Mic
@@ -136,10 +135,6 @@ fun StudioConsoleScreen(
     onRecenterHead: () -> Unit,
     autoDuckOn: Boolean,
     onToggleAutoDuck: () -> Unit,
-    freezeOn: Boolean,
-    freezeLevel: Float,
-    onToggleFreeze: () -> Unit,
-    onFreezeLevelChange: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedRackTab by remember { mutableIntStateOf(0) } // 0=Room&DSP, 1=EQ, 2=Speed&Pitch
@@ -222,7 +217,7 @@ fun StudioConsoleScreen(
                         ConsoleRackTabs(
                             selectedTab = selectedRackTab,
                             dspParams = dspParams,
-                            fxActive = hapticsOn || headTrackOn || autoDuckOn || freezeOn,
+                            fxActive = hapticsOn || headTrackOn || autoDuckOn,
                             onSelectTab = { selectedRackTab = it }
                         )
                         ActiveRackModule(
@@ -249,11 +244,7 @@ fun StudioConsoleScreen(
                             onToggleHeadTrack = onToggleHeadTrack,
                             onRecenterHead = onRecenterHead,
                             autoDuckOn = autoDuckOn,
-                            onToggleAutoDuck = onToggleAutoDuck,
-                            freezeOn = freezeOn,
-                            freezeLevel = freezeLevel,
-                            onToggleFreeze = onToggleFreeze,
-                            onFreezeLevelChange = onFreezeLevelChange
+                            onToggleAutoDuck = onToggleAutoDuck
                         )
                     }
                 }
@@ -312,7 +303,7 @@ fun StudioConsoleScreen(
                 ConsoleRackTabs(
                     selectedTab = selectedRackTab,
                     dspParams = dspParams,
-                    fxActive = hapticsOn || headTrackOn || autoDuckOn || freezeOn,
+                    fxActive = hapticsOn || headTrackOn || autoDuckOn,
                     onSelectTab = { selectedRackTab = it }
                 )
                 ActiveRackModule(
@@ -339,11 +330,7 @@ fun StudioConsoleScreen(
                     onToggleHeadTrack = onToggleHeadTrack,
                     onRecenterHead = onRecenterHead,
                     autoDuckOn = autoDuckOn,
-                    onToggleAutoDuck = onToggleAutoDuck,
-                    freezeOn = freezeOn,
-                    freezeLevel = freezeLevel,
-                    onToggleFreeze = onToggleFreeze,
-                    onFreezeLevelChange = onFreezeLevelChange
+                    onToggleAutoDuck = onToggleAutoDuck
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -443,11 +430,7 @@ private fun ActiveRackModule(
     onToggleHeadTrack: () -> Unit,
     onRecenterHead: () -> Unit,
     autoDuckOn: Boolean,
-    onToggleAutoDuck: () -> Unit,
-    freezeOn: Boolean,
-    freezeLevel: Float,
-    onToggleFreeze: () -> Unit,
-    onFreezeLevelChange: (Float) -> Unit
+    onToggleAutoDuck: () -> Unit
 ) {
     when (selectedTab) {
         0 -> DspSlidersSection(
@@ -484,11 +467,7 @@ private fun ActiveRackModule(
             onToggleHeadTrack = onToggleHeadTrack,
             onRecenterHead = onRecenterHead,
             autoDuckOn = autoDuckOn,
-            onToggleAutoDuck = onToggleAutoDuck,
-            freezeOn = freezeOn,
-            freezeLevel = freezeLevel,
-            onToggleFreeze = onToggleFreeze,
-            onFreezeLevelChange = onFreezeLevelChange
+            onToggleAutoDuck = onToggleAutoDuck
         )
     }
 }
@@ -1222,78 +1201,9 @@ private fun FxFeelSection(
     onToggleHeadTrack: () -> Unit,
     onRecenterHead: () -> Unit,
     autoDuckOn: Boolean,
-    onToggleAutoDuck: () -> Unit,
-    freezeOn: Boolean,
-    freezeLevel: Float,
-    onToggleFreeze: () -> Unit,
-    onFreezeLevelChange: (Float) -> Unit
+    onToggleAutoDuck: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-
-        // ── FREEZE PAD ────────────────────────────────────────────
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.AcUnit,
-                contentDescription = null,
-                tint = if (freezeOn) StudioAmber else TextSecondary
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "FREEZE PAD",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (freezeOn) StudioAmber else TextPrimary
-                )
-                Text(
-                    text = if (freezeOn) {
-                        "Chord captured — drifting forever. Tap to release."
-                    } else {
-                        "Hit it on a chord: the sound becomes an endless drone you can play over."
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextMuted
-                )
-            }
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onToggleFreeze)
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (freezeOn) StudioAmberDim else ElevatedModule)
-                .padding(vertical = 16.dp)
-                .testTag("freeze_pad_button")
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.AcUnit,
-                    contentDescription = null,
-                    tint = if (freezeOn) StudioAmber else TextSecondary
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (freezeOn) "RELEASE PAD" else "FREEZE",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (freezeOn) StudioAmber else TextPrimary
-                )
-            }
-        }
-        DspParamSlider(
-            label = "PAD LEVEL",
-            value = freezeLevel,
-            valueRange = 0f..1f,
-            valueText = String.format("%.0f%%", freezeLevel * 100f),
-            isBypassed = false,
-            onValueChange = onFreezeLevelChange,
-            testTag = "freeze_level_slider"
-        )
 
         // ── BASS HAPTICS ──────────────────────────────────────────
         FxToggleRow(

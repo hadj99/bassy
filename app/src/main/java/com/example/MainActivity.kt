@@ -23,9 +23,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.QueueMusic
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -59,6 +61,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ui.components.MiniPlayerBar
+import com.example.ui.screens.FilesScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.QueuePlaylistsScreen
 import com.example.ui.screens.StudioConsoleScreen
@@ -74,6 +77,7 @@ import com.example.viewmodel.MainViewModel
 const val ROUTE_CONSOLE = "console"
 const val ROUTE_LIBRARY = "library"
 const val ROUTE_QUEUE = "queue"
+const val ROUTE_FILES = "files"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -122,8 +126,6 @@ private fun StudioRoomMainHost(
     val hapticsLevel by viewModel.hapticsLevel.collectAsStateWithLifecycle()
     val headTrackOn by viewModel.headTrackOn.collectAsStateWithLifecycle()
     val autoDuckOn by viewModel.autoDuckOn.collectAsStateWithLifecycle()
-    val freezeOn by viewModel.freezeOn.collectAsStateWithLifecycle()
-    val freezeLevel by viewModel.freezeLevel.collectAsStateWithLifecycle()
 
     val requiredAudioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -272,7 +274,8 @@ private fun StudioRoomMainHost(
     val navItems = listOf(
         Triple(ROUTE_CONSOLE, stringResource(R.string.nav_console), Pair(Icons.Rounded.GraphicEq, Icons.Outlined.GraphicEq)),
         Triple(ROUTE_LIBRARY, stringResource(R.string.nav_library), Pair(Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic)),
-        Triple(ROUTE_QUEUE, stringResource(R.string.nav_queue), Pair(Icons.Rounded.QueueMusic, Icons.Outlined.QueueMusic))
+        Triple(ROUTE_QUEUE, stringResource(R.string.nav_queue), Pair(Icons.Rounded.QueueMusic, Icons.Outlined.QueueMusic)),
+        Triple(ROUTE_FILES, stringResource(R.string.nav_files), Pair(Icons.Rounded.Folder, Icons.Outlined.Folder))
     )
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -402,11 +405,7 @@ private fun StudioRoomMainHost(
                                 onToggleHeadTrack = viewModel::toggleHeadTrack,
                                 onRecenterHead = viewModel::recenterHeadTrack,
                                 autoDuckOn = autoDuckOn,
-                                onToggleAutoDuck = onToggleAutoDuck,
-                                freezeOn = freezeOn,
-                                freezeLevel = freezeLevel,
-                                onToggleFreeze = viewModel::toggleFreeze,
-                                onFreezeLevelChange = viewModel::setFreezeLevel
+                                onToggleAutoDuck = onToggleAutoDuck
                             )
                         }
 
@@ -443,6 +442,12 @@ private fun StudioRoomMainHost(
                                 onAddToQueue = viewModel::addToQueue,
                                 onAddTrackToPlaylist = viewModel::addTrackToPlaylist,
                                 onCreatePlaylistAndAdd = viewModel::createPlaylistAndAddTrack
+                            )
+                        }
+
+                        composable(ROUTE_FILES) {
+                            FilesScreen(
+                                onPlayFiles = viewModel::playFiles
                             )
                         }
 

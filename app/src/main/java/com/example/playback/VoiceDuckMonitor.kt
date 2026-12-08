@@ -73,7 +73,7 @@ class VoiceDuckMonitor(private val onLevel: (Float) -> Unit) {
         }
         try {
             record.startRecording()
-            val buf = ShortArray(1600) // 100 ms blocks
+            val buf = ShortArray(800) // 50 ms blocks — ducks under the first syllable
             var smoothed = 0f
             while (running) {
                 val read = record.read(buf, 0, buf.size)
@@ -85,12 +85,13 @@ class VoiceDuckMonitor(private val onLevel: (Float) -> Unit) {
                 }
                 val rms = sqrt(sumSq / read).toFloat()
                 // Speech RMS is typically 0.02..0.25; map to 0..1 with headroom.
-                val level = (rms * 5.5f).coerceIn(0f, 1f)
-                // Fast attack, slow release so short words still duck the music.
+                val level = (rms * 6.5f).coerceIn(0f, 1f)
+                // Near-instant attack so speech and loud noises dip the music
+                // immediately; medium release so the bed comes back quickly.
                 smoothed = if (level > smoothed) {
-                    smoothed + (level - smoothed) * 0.55f
+                    smoothed + (level - smoothed) * 0.85f
                 } else {
-                    smoothed + (level - smoothed) * 0.18f
+                    smoothed + (level - smoothed) * 0.28f
                 }
                 onLevel(smoothed)
             }

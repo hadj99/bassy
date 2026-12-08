@@ -41,7 +41,6 @@ class DspPreferencesRepository(private val context: Context) {
         val HAPTICS_LEVEL = floatPreferencesKey("fx_haptics_level")
         val HEAD_TRACK_ON = booleanPreferencesKey("fx_head_track_on")
         val AUTO_DUCK_ON = booleanPreferencesKey("fx_auto_duck_on")
-        val FREEZE_LEVEL = floatPreferencesKey("fx_freeze_level")
     }
 
     val dspParamsFlow: Flow<DspParams> = context.dspDataStore.data.map { prefs ->
@@ -196,8 +195,7 @@ class DspPreferencesRepository(private val context: Context) {
         val hapticsOn: Boolean = false,
         val hapticsLevel: Float = 0.6f,
         val headTrackOn: Boolean = false,
-        val autoDuckOn: Boolean = false,
-        val freezeLevel: Float = 0.55f
+        val autoDuckOn: Boolean = false
     )
 
     val fxSettingsFlow: Flow<FxSettings> = context.dspDataStore.data.map { prefs ->
@@ -206,8 +204,7 @@ class DspPreferencesRepository(private val context: Context) {
             hapticsOn = prefs[Keys.HAPTICS_ON] ?: false,
             hapticsLevel = prefs[Keys.HAPTICS_LEVEL] ?: 0.6f,
             headTrackOn = prefs[Keys.HEAD_TRACK_ON] ?: false,
-            autoDuckOn = prefs[Keys.AUTO_DUCK_ON] ?: false,
-            freezeLevel = prefs[Keys.FREEZE_LEVEL] ?: 0.55f
+            autoDuckOn = prefs[Keys.AUTO_DUCK_ON] ?: false
         )
     }
 
@@ -218,7 +215,6 @@ class DspPreferencesRepository(private val context: Context) {
             prefs[Keys.HAPTICS_LEVEL] = fx.hapticsLevel
             prefs[Keys.HEAD_TRACK_ON] = fx.headTrackOn
             prefs[Keys.AUTO_DUCK_ON] = fx.autoDuckOn
-            prefs[Keys.FREEZE_LEVEL] = fx.freezeLevel
         }
     }
 }

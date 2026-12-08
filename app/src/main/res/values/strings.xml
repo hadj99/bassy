@@ -3,6 +3,7 @@
     <string name="nav_console">Console</string>
     <string name="nav_library">Library</string>
     <string name="nav_queue">Queue</string>
+    <string name="nav_files">Files</string>
     <string name="action_ab_active">DSP ON</string>
     <string name="action_ab_bypass">BYPASS</string>
     <string name="label_studio_monitor_mode">STUDIO MONITOR MODE</string>

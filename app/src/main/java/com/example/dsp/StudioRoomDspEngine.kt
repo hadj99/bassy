@@ -54,25 +54,7 @@ class StudioRoomDspEngine(
     private val aaLpfL = BiquadFilter()
     private val aaLpfR = BiquadFilter()
 
-    // --- FX & Feel: freeze pad, head-tracked stereo, auto-duck ---
-    // Rolling capture ring (post-DSP, pre-pad) powers the freeze snapshot.
-    private var capL = FloatArray(0)
-    private var capR = FloatArray(0)
-    private var capW = 0
-    private var capMask = 0
-
-    @Volatile var freezeRequested = false   // UI presses FREEZE -> audio thread snapshots
-    @Volatile var freezeActive = false
-    @Volatile var freezeLevel = 0.55f
-    private var freezeBufL: FloatArray? = null
-    private var freezeBufR: FloatArray? = null
-    private var cfCos: FloatArray? = null
-    private var cfSin: FloatArray? = null
-    private var freezeLen = 0
-    private var freezeXf = 0
-    private var freezeP = 0
-    private var activeFreezeGain = 0f
-
+    // --- FX & Feel: head-tracked stereo, auto-duck ---
     @Volatile var headRotationTarget = 0f   // -1..1 from the gyroscope
     private var activeHeadRot = 0f
 
@@ -187,23 +169,6 @@ class StudioRoomDspEngine(
         limLookAheadSamples = (0.0022f * sampleRate).roundToInt().coerceIn(16, limMaxBuffer - 2)
         limReleaseCoeff = exp(-1.0 / (0.065 * sampleRate)).toFloat()
 
-        // Freeze-pad capture ring: >= 4 s, power of two for masked indexing.
-        var ring = 1
-        while (ring < (4.0f * sampleRate).toInt()) ring = ring shl 1
-        capL = FloatArray(ring)
-        capR = FloatArray(ring)
-        capMask = ring - 1
-        capW = 0
-        freezeRequested = false
-        freezeActive = false
-        freezeBufL = null
-        freezeBufR = null
-        cfCos = null
-        cfSin = null
-        freezeLen = 0
-        freezeXf = 0
-        freezeP = 0
-        activeFreezeGain = 0f
         activeDuckGain = 1f
         duckHoldSamples = 0
         activeHeadRot = headRotationTarget
@@ -341,16 +306,6 @@ class StudioRoomDspEngine(
         makeupGainLinear = 10.0.pow(totalCompDb / 20.0).toFloat()
     }
 
-    /** Snapshot the recent audio into an endless crossfaded drone (UI thread safe). */
-    fun requestFreeze() {
-        freezeRequested = true
-    }
-
-    /** Fade the pad out; buffers stay cached for the next freeze. */
-    fun unfreeze() {
-        freezeActive = false
-    }
-
     /**
      * Processes stereo audio in-place inside [leftSamples] and [rightSamples] for [frameCount] frames.
      */
@@ -359,11 +314,6 @@ class StudioRoomDspEngine(
         if (paramsDirty) {
             applyFilterCoefficients(p)
             paramsDirty = false
-        }
-
-        if (freezeRequested) {
-            freezeRequested = false
-            snapshotFreeze()
         }
 
         val targetMix = if (p.isBypassed) 0f else 1f
@@ -429,7 +379,7 @@ class StudioRoomDspEngine(
                 // Head-tracked rotation: differential ITD + gain tilt so the
                 // soundstage slides opposite the way the phone turns.
                 val rot = activeHeadRot
-                val rotDelay = (rot * 10f).roundToInt()
+                val rotDelay = (rot * 18f).roundToInt()
                 val readL = (crossWriteIdx - crossItdSamples - rotDelay) and crossMask
                 val readR = (crossWriteIdx - crossItdSamples + rotDelay) and crossMask
                 val delayedL = crossBufL[readL]
@@ -441,8 +391,8 @@ class StudioRoomDspEngine(
 
                 val directScale = 1f - 0.22f * activeCrossAmount
                 val crossScale = 0.34f * activeCrossAmount
-                val cfL = l * directScale * (1f + 0.30f * rot) + crossShadowR * crossScale
-                val cfR = r * directScale * (1f - 0.30f * rot) + crossShadowL * crossScale
+                val cfL = l * directScale * (1f + 0.55f * rot) + crossShadowR * crossScale
+                val cfR = r * directScale * (1f - 0.55f * rot) + crossShadowL * crossScale
 
                 // 4. Frequency-aware Mid/Side Stereo Width (sub-bass < 95 Hz kept centered)
                 val mid = 0.5f * (cfL + cfR)
@@ -544,49 +494,16 @@ class StudioRoomDspEngine(
             var mixedL = rawL * (1f - activeBypassMix) + stageL * activeBypassMix
             var mixedR = rawR * (1f - activeBypassMix) + stageR * activeBypassMix
 
-            // 7b. Rolling capture for the freeze pad (live signal only - never
-            // feeds the pad back into itself).
-            if (capL.isNotEmpty()) {
-                capL[capW] = mixedL
-                capR[capW] = mixedR
-                capW = (capW + 1) and capMask
-            }
-
-            // 7c. Freeze pad: endless equal-power-crossfaded loop of the snapshot.
-            val fTarget = if (freezeActive) freezeLevel.coerceIn(0f, 1f) else 0f
-            activeFreezeGain += (fTarget - activeFreezeGain) * 0.0006f
-            val fbL = freezeBufL
-            val fbR = freezeBufR
-            if ((freezeActive || activeFreezeGain > 1e-5f) && fbL != null && fbR != null && freezeLen > 0) {
-                val fp = freezeP
-                val sl: Float
-                val sr2: Float
-                if (fp >= freezeLen - freezeXf) {
-                    val local = fp - (freezeLen - freezeXf)
-                    val c = cfCos?.getOrNull(local) ?: 1f
-                    val sn = cfSin?.getOrNull(local) ?: 0f
-                    sl = fbL[fp] * c + fbL[local] * sn
-                    sr2 = fbR[fp] * c + fbR[local] * sn
-                } else {
-                    sl = fbL[fp]
-                    sr2 = fbR[fp]
-                }
-                if (activeFreezeGain > 1e-5f) {
-                    mixedL += sl * activeFreezeGain
-                    mixedR += sr2 * activeFreezeGain
-                }
-                freezeP = fp + 1
-                if (freezeP >= freezeLen) freezeP = freezeXf
-            }
-
-            // 7d. Auto-duck: voice from the mic dips the whole mix for ~0.9 s.
-            if (duckVoiceLevel > 0.14f) {
+            // 7b. Auto-duck: voice or any loud sound from the mic dips the mix.
+            // Snappy attack (~15 ms) so it lands under the first syllable.
+            if (duckVoiceLevel > 0.10f) {
                 duckHoldSamples = (0.9f * sampleRate).toInt()
             } else if (duckHoldSamples > 0) {
                 duckHoldSamples -= 1
             }
             val duckTarget = if (duckHoldSamples > 0) 0.38f else 1f
-            activeDuckGain += (duckTarget - activeDuckGain) * 0.0005f
+            val duckCoeff = if (duckTarget < activeDuckGain) 0.0035f else 0.0012f
+            activeDuckGain += (duckTarget - activeDuckGain) * duckCoeff
             if (activeDuckGain < 0.9985f || activeDuckGain > 1.0015f) {
                 mixedL *= activeDuckGain
                 mixedR *= activeDuckGain
@@ -639,38 +556,5 @@ class StudioRoomDspEngine(
                 isBypassed = activeBypassMix < 0.5f
             )
         }
-    }
-
-    /** Copies the last ~3.5 s of captured audio into a seamless loop (audio thread). */
-    private fun snapshotFreeze() {
-        if (capL.isEmpty()) return
-        val wantLen = (3.5f * sampleRate).toInt()
-        val len = minOf(wantLen, capL.size)
-        if (len < (sampleRate * 1.0f).toInt()) return // need at least 1 s of audio
-        val xf = (0.5f * sampleRate).toInt().coerceIn(64, len / 4)
-        val bufL = FloatArray(len)
-        val bufR = FloatArray(len)
-        val start = (capW - len) and capMask
-        for (i in 0 until len) {
-            val idx = (start + i) and capMask
-            bufL[i] = capL[idx]
-            bufR[i] = capR[idx]
-        }
-        val cArr = FloatArray(xf)
-        val sArr = FloatArray(xf)
-        for (i in 0 until xf) {
-            val t = (i + 1) / xf.toFloat()
-            cArr[i] = kotlin.math.cos((t * PI / 2.0)).toFloat()
-            sArr[i] = kotlin.math.sin((t * PI / 2.0)).toFloat()
-        }
-        freezeBufL = bufL
-        freezeBufR = bufR
-        cfCos = cArr
-        cfSin = sArr
-        freezeLen = len
-        freezeXf = xf
-        freezeP = 0
-        activeFreezeGain = 0f
-        freezeActive = true
     }
 }
