@@ -3,7 +3,7 @@ package com.example.viewmodel
 import android.app.Application
 import android.content.ComponentName
 import android.content.pm.PackageManager
-import android.media.VibrationEffect
+import android.os.VibrationEffect
 import android.net.Uri
 import android.os.Build
 import android.os.Vibrator

@@ -268,7 +268,9 @@ fun StudioConsoleScreen(
             ) {
                 ConsoleHeaderBar(
                     isBypassed = dspParams.isBypassed,
-                    onToggleBypassAB = onToggleBypassAB
+                    onToggleBypassAB = onToggleBypassAB,
+                    theme = theme,
+                    onSetTheme = onSetTheme
                 )
                 StatusTelemetryStrip(
                     currentTrack = playbackState.currentTrack,
@@ -1257,9 +1259,9 @@ private fun FxFeelSection(
             }
         }
         Box(
-            onClick = onToggleFreeze,
             modifier = Modifier
                 .fillMaxWidth()
+                .clickable(onClick = onToggleFreeze)
                 .clip(RoundedCornerShape(12.dp))
                 .background(if (freezeOn) StudioAmberDim else ElevatedModule)
                 .padding(vertical = 16.dp)
@@ -1287,8 +1289,9 @@ private fun FxFeelSection(
             label = "PAD LEVEL",
             value = freezeLevel,
             valueRange = 0f..1f,
+            valueText = String.format("%.0f%%", freezeLevel * 100f),
+            isBypassed = false,
             onValueChange = onFreezeLevelChange,
-            displayText = { v -> String.format("%.0f%%", v * 100f) },
             testTag = "freeze_level_slider"
         )
 
@@ -1306,8 +1309,9 @@ private fun FxFeelSection(
                 label = "INTENSITY",
                 value = hapticsLevel,
                 valueRange = 0.2f..1f,
+                valueText = String.format("%.0f%%", hapticsLevel * 100f),
+                isBypassed = false,
                 onValueChange = onHapticsLevelChange,
-                displayText = { v -> String.format("%.0f%%", v * 100f) },
                 testTag = "haptics_level_slider"
             )
         }
@@ -1323,8 +1327,8 @@ private fun FxFeelSection(
         )
         if (headTrackOn) {
             Box(
-                onClick = onRecenterHead,
                 modifier = Modifier
+                    .clickable(onClick = onRecenterHead)
                     .clip(RoundedCornerShape(22.dp))
                     .background(ElevatedModule)
                     .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -1382,8 +1386,8 @@ private fun FxToggleRow(
             )
         }
         Box(
-            onClick = onToggle,
             modifier = Modifier
+                .clickable(onClick = onToggle)
                 .clip(RoundedCornerShape(22.dp))
                 .background(if (checked) StudioAmberDim else ElevatedModule)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
