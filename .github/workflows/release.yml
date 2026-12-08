@@ -5,6 +5,14 @@ on:
   push:
     tags:
       - 'v*'
+  # Fallback trigger: tag pushes occasionally fail to fire; dispatch manually
+  # with the tag name (e.g. gh workflow run release.yml -f tag=v1.1).
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to publish as a release'
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -29,7 +37,8 @@ jobs:
           APK=$(ls dist/StudioRoomDSP-*.apk 2>/dev/null | grep -v '\.part_' | head -n1)
           test -n "$APK" -a -f "$APK" || { echo "::error::APK missing from dist/"; exit 1; }
           SHA=$(sha256sum "$APK" | cut -d' ' -f1)
-          TAG="$GITHUB_REF_NAME"
+          TAG="${{ github.event.inputs.tag }}"
+          if [ -z "$TAG" ]; then TAG="$GITHUB_REF_NAME"; fi
           NOTES=$(cat <<EOF
           StudioRoom DSP ${TAG} - local music player with real-time studio reference monitor simulation, crossfeed, early reflections, look-ahead limiter, and live visualizers.
 
