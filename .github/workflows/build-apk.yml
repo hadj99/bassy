@@ -127,5 +127,15 @@ jobs:
             echo "No changes to commit"
           else
             git commit -m "ci: build result [skip ci]"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            pushed=0
+            for i in 1 2 3; do
+              if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+                pushed=1
+                break
+              fi
+              git pull --rebase origin "${GITHUB_REF_NAME}" || true
+              sleep 5
+            done
+            [ "$pushed" = "1" ]
           fi
