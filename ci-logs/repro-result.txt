@@ -10,7 +10,7 @@ Success
 $ adb shell pm grant com.aistudio.studioroomdsp.qvxkmp android.permission.READ_MEDIA_AUDIO -> rc=0
 $ adb shell pm grant com.aistudio.studioroomdsp.qvxkmp android.permission.POST_NOTIFICATIONS -> rc=0
 $ adb push /tmp/studio_tone_test.wav /sdcard/Music/studio_tone_test.wav -> rc=0
-  stderr: /tmp/studio_tone_test.wav: 1 file pushed, 0 skipped. 11.3 MB/s (529244 bytes in 0.045s)
+  stderr: /tmp/studio_tone_test.wav: 1 file pushed, 0 skipped. 5.1 MB/s (529244 bytes in 0.098s)
 $ adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Music/studio_tone_test.wav -> rc=0
   stdout: Broadcasting: Intent { act=android.intent.action.MEDIA_SCANNER_SCAN_FILE dat=file:///... flg=0x400000 }
 Broadcast completed: result=0
@@ -26,7 +26,7 @@ $ adb shell monkey -p com.aistudio.studioroomdsp.qvxkmp -c android.intent.catego
   bash arg: android.intent.category.LAUNCHER
   bash arg: 1
 Events injected: 1
-## Network stats: elapsed time=20ms (0ms mobile, 0ms wifi, 20ms not connected)
+## Network stats: elapsed time=19ms (0ms mobile, 0ms wifi, 19ms not connected)
   stderr: args: [-p, com.aistudio.studioroomdsp.qvxkmp, -c, android.intent.category.LAUNCHER, 1]
  arg: "-p"
  arg: "com.aistudio.studioroomdsp.qvxkmp"
@@ -37,12 +37,12 @@ data="com.aistudio.studioroomdsp.qvxkmp"
 data="android.intent.category.LAUNCHER"
 $ adb shell dumpsys activity activities -> rc=0
   stdout: me}
-        (fullscreen) Task{687c403 #2 type=undefined}
-        (multi-window) Task{2d98f80 #3 type=undefined}
-        (multi-window) Task{d5b49b9 #4 type=undefined}
-        (fullscreen) Task{72bd4c5 #8 type=standard A=10141:com.aistudio.studioroomdsp.qvxkmp}
+        (fullscreen) Task{10acb07 #2 type=undefined}
+        (multi-window) Task{9dec434 #3 type=undefined}
+        (multi-window) Task{7d9925d #4 type=undefined}
+        (fullscreen) Task{811240d #8 type=standard A=10141:com.aistudio.studioroomdsp.qvxkmp}
 
-  VisibleActivityProcess:[ ProcessRecord{a64301f 2313:com.aistudio.studioroomdsp.qvxkmp/u0a141}]
+  VisibleActivityProcess:[ ProcessRecord{36c5e27 2278:com.aistudio.studioroomdsp.qvxkmp/u0a141}]
   NumNonAppVisibleWindowUidMap:[ 10117:1]
 $ adb shell uiautomator dump /sdcard/ui.xml -> rc=0
   stdout: UI hierchary dumped to: /sdcard/ui.xml
@@ -57,13 +57,13 @@ $ adb exec-out cat /sdcard/ui.xml -> rc=0
 $ adb shell input tap 138 211 -> rc=0
 tapped track (138,211) label='studio_tone_test'
 $ adb shell pidof com.aistudio.studioroomdsp.qvxkmp -> rc=0
-  stdout: 2313
+  stdout: 2278
 $ adb logcat -d -b crash -> rc=0
 $ adb logcat -d -> rc=0
-  stdout: inder.java:1275)
-12-07 23:57:57.406   794   794 D StatusBarIconController: ignoring old pipeline callbacks, because the new mobile icons are enabled
-12-07 23:57:58.067     0     0 I logd    : logdr: UID=2000 GID=2000 PID=2458 n tail=0 logMask=10 pid=0 start=0ns deadline=0ns
-12-07 23:57:58.079     0     0 I logd    : logdr: UID=2000 GID=2000 PID=2461 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns
+  stdout:   760 I SdkSandboxManager: Reconciling sdk data package directories for 0
+12-08 00:06:38.753   503   577 D OomAdjuster: Not killing cached processes
+12-08 00:06:39.729     0     0 I logd    : logdr: UID=2000 GID=2000 PID=2442 n tail=0 logMask=10 pid=0 start=0ns deadline=0ns
+12-08 00:06:39.740     0     0 I logd    : logdr: UID=2000 GID=2000 PID=2445 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns
 $ adb shell dumpsys media_session -> rc=0
   stdout: : null
       queueTitle=null, size=0
