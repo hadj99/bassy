@@ -21,13 +21,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +82,7 @@ import com.example.ui.theme.StudioAmberDim
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.StudioTheme
 import com.example.viewmodel.AbLoopState
 import com.example.viewmodel.PlaybackUiState
 import java.util.Locale
@@ -117,6 +125,21 @@ fun StudioConsoleScreen(
     onSetLoopB: () -> Unit,
     onToggleAbLoop: () -> Unit,
     onClearAbLoop: () -> Unit,
+    theme: StudioTheme,
+    onSetTheme: (StudioTheme) -> Unit,
+    hapticsOn: Boolean,
+    hapticsLevel: Float,
+    onToggleHaptics: () -> Unit,
+    onHapticsLevelChange: (Float) -> Unit,
+    headTrackOn: Boolean,
+    onToggleHeadTrack: () -> Unit,
+    onRecenterHead: () -> Unit,
+    autoDuckOn: Boolean,
+    onToggleAutoDuck: () -> Unit,
+    freezeOn: Boolean,
+    freezeLevel: Float,
+    onToggleFreeze: () -> Unit,
+    onFreezeLevelChange: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedRackTab by remember { mutableIntStateOf(0) } // 0=Room&DSP, 1=EQ, 2=Speed&Pitch
@@ -136,7 +159,9 @@ fun StudioConsoleScreen(
             ) {
                 ConsoleHeaderBar(
                     isBypassed = dspParams.isBypassed,
-                    onToggleBypassAB = onToggleBypassAB
+                    onToggleBypassAB = onToggleBypassAB,
+                    theme = theme,
+                    onSetTheme = onSetTheme
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 StatusTelemetryStrip(
@@ -197,6 +222,7 @@ fun StudioConsoleScreen(
                         ConsoleRackTabs(
                             selectedTab = selectedRackTab,
                             dspParams = dspParams,
+                            fxActive = hapticsOn || headTrackOn || autoDuckOn || freezeOn,
                             onSelectTab = { selectedRackTab = it }
                         )
                         ActiveRackModule(
@@ -214,7 +240,20 @@ fun StudioConsoleScreen(
                             onSpeedChange = onSpeedChange,
                             onPitchChange = onPitchChange,
                             onToggleLinkPitchSpeed = onToggleLinkPitchSpeed,
-                            onResetSpeedPitch = onResetSpeedPitch
+                            onResetSpeedPitch = onResetSpeedPitch,
+                            hapticsOn = hapticsOn,
+                            hapticsLevel = hapticsLevel,
+                            onToggleHaptics = onToggleHaptics,
+                            onHapticsLevelChange = onHapticsLevelChange,
+                            headTrackOn = headTrackOn,
+                            onToggleHeadTrack = onToggleHeadTrack,
+                            onRecenterHead = onRecenterHead,
+                            autoDuckOn = autoDuckOn,
+                            onToggleAutoDuck = onToggleAutoDuck,
+                            freezeOn = freezeOn,
+                            freezeLevel = freezeLevel,
+                            onToggleFreeze = onToggleFreeze,
+                            onFreezeLevelChange = onFreezeLevelChange
                         )
                     }
                 }
@@ -271,6 +310,7 @@ fun StudioConsoleScreen(
                 ConsoleRackTabs(
                     selectedTab = selectedRackTab,
                     dspParams = dspParams,
+                    fxActive = hapticsOn || headTrackOn || autoDuckOn || freezeOn,
                     onSelectTab = { selectedRackTab = it }
                 )
                 ActiveRackModule(
@@ -288,7 +328,20 @@ fun StudioConsoleScreen(
                     onSpeedChange = onSpeedChange,
                     onPitchChange = onPitchChange,
                     onToggleLinkPitchSpeed = onToggleLinkPitchSpeed,
-                    onResetSpeedPitch = onResetSpeedPitch
+                    onResetSpeedPitch = onResetSpeedPitch,
+                    hapticsOn = hapticsOn,
+                    hapticsLevel = hapticsLevel,
+                    onToggleHaptics = onToggleHaptics,
+                    onHapticsLevelChange = onHapticsLevelChange,
+                    headTrackOn = headTrackOn,
+                    onToggleHeadTrack = onToggleHeadTrack,
+                    onRecenterHead = onRecenterHead,
+                    autoDuckOn = autoDuckOn,
+                    onToggleAutoDuck = onToggleAutoDuck,
+                    freezeOn = freezeOn,
+                    freezeLevel = freezeLevel,
+                    onToggleFreeze = onToggleFreeze,
+                    onFreezeLevelChange = onFreezeLevelChange
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -300,6 +353,7 @@ fun StudioConsoleScreen(
 private fun ConsoleRackTabs(
     selectedTab: Int,
     dspParams: DspParams,
+    fxActive: Boolean,
     onSelectTab: (Int) -> Unit
 ) {
     val eqModified = dspParams.eqBandsDb.any { abs(it) >= 0.1f }
@@ -310,7 +364,8 @@ private fun ConsoleRackTabs(
     val tabs = listOf(
         Triple("ROOM & REVERB", false, 0),
         Triple("5-BAND EQ", eqModified, 1),
-        Triple("SPEED & PITCH", speedPitchModified, 2)
+        Triple("SPEED & PITCH", speedPitchModified, 2),
+        Triple("FX & FEEL", fxActive, 3)
     )
 
     Row(
@@ -377,7 +432,20 @@ private fun ActiveRackModule(
     onSpeedChange: (Float) -> Unit,
     onPitchChange: (Float) -> Unit,
     onToggleLinkPitchSpeed: () -> Unit,
-    onResetSpeedPitch: () -> Unit
+    onResetSpeedPitch: () -> Unit,
+    hapticsOn: Boolean,
+    hapticsLevel: Float,
+    onToggleHaptics: () -> Unit,
+    onHapticsLevelChange: (Float) -> Unit,
+    headTrackOn: Boolean,
+    onToggleHeadTrack: () -> Unit,
+    onRecenterHead: () -> Unit,
+    autoDuckOn: Boolean,
+    onToggleAutoDuck: () -> Unit,
+    freezeOn: Boolean,
+    freezeLevel: Float,
+    onToggleFreeze: () -> Unit,
+    onFreezeLevelChange: (Float) -> Unit
 ) {
     when (selectedTab) {
         0 -> DspSlidersSection(
@@ -396,7 +464,7 @@ private fun ActiveRackModule(
             onBandChange = onEqBandChange,
             onResetEq = onResetEq
         )
-        else -> SpeedPitchSection(
+        2 -> SpeedPitchSection(
             speed = dspParams.playbackSpeed,
             pitchSemitones = dspParams.pitchSemitones,
             isLinked = dspParams.linkPitchAndSpeed,
@@ -405,14 +473,32 @@ private fun ActiveRackModule(
             onToggleLink = onToggleLinkPitchSpeed,
             onReset = onResetSpeedPitch
         )
+        else -> FxFeelSection(
+            hapticsOn = hapticsOn,
+            hapticsLevel = hapticsLevel,
+            onToggleHaptics = onToggleHaptics,
+            onHapticsLevelChange = onHapticsLevelChange,
+            headTrackOn = headTrackOn,
+            onToggleHeadTrack = onToggleHeadTrack,
+            onRecenterHead = onRecenterHead,
+            autoDuckOn = autoDuckOn,
+            onToggleAutoDuck = onToggleAutoDuck,
+            freezeOn = freezeOn,
+            freezeLevel = freezeLevel,
+            onToggleFreeze = onToggleFreeze,
+            onFreezeLevelChange = onFreezeLevelChange
+        )
     }
 }
 
 @Composable
 private fun ConsoleHeaderBar(
     isBypassed: Boolean,
-    onToggleBypassAB: () -> Unit
+    onToggleBypassAB: () -> Unit,
+    theme: StudioTheme,
+    onSetTheme: (StudioTheme) -> Unit
 ) {
+    var themeMenuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -429,6 +515,49 @@ private fun ConsoleHeaderBar(
                 style = MaterialTheme.typography.bodySmall,
                 color = if (isBypassed) AcousticCyan else TextSecondary
             )
+        }
+
+        // Theme picker
+        Box {
+            IconButton(
+                onClick = { themeMenuOpen = true },
+                modifier = Modifier.testTag("theme_picker_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Palette,
+                    contentDescription = "Change theme",
+                    tint = TextSecondary
+                )
+            }
+            DropdownMenu(
+                expanded = themeMenuOpen,
+                onDismissRequest = { themeMenuOpen = false }
+            ) {
+                StudioTheme.entries.forEach { t ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = t.displayName,
+                                color = if (t == theme) StudioAmber else TextPrimary
+                            )
+                        },
+                        trailingIcon = {
+                            if (t == theme) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(StudioAmber)
+                                )
+                            }
+                        },
+                        onClick = {
+                            onSetTheme(t)
+                            themeMenuOpen = false
+                        }
+                    )
+                }
+            }
         }
 
         // Instant Matched-Loudness A/B Toggle Button
@@ -1078,5 +1207,193 @@ private fun DspParamSlider(
                 .height(32.dp)
                 .testTag(testTag)
         )
+    }
+}
+
+@Composable
+private fun FxFeelSection(
+    hapticsOn: Boolean,
+    hapticsLevel: Float,
+    onToggleHaptics: () -> Unit,
+    onHapticsLevelChange: (Float) -> Unit,
+    headTrackOn: Boolean,
+    onToggleHeadTrack: () -> Unit,
+    onRecenterHead: () -> Unit,
+    autoDuckOn: Boolean,
+    onToggleAutoDuck: () -> Unit,
+    freezeOn: Boolean,
+    freezeLevel: Float,
+    onToggleFreeze: () -> Unit,
+    onFreezeLevelChange: (Float) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+
+        // ── FREEZE PAD ────────────────────────────────────────────
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AcUnit,
+                contentDescription = null,
+                tint = if (freezeOn) StudioAmber else TextSecondary
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "FREEZE PAD",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (freezeOn) StudioAmber else TextPrimary
+                )
+                Text(
+                    text = if (freezeOn) {
+                        "Chord captured — drifting forever. Tap to release."
+                    } else {
+                        "Hit it on a chord: the sound becomes an endless drone you can play over."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+            }
+        }
+        Box(
+            onClick = onToggleFreeze,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (freezeOn) StudioAmberDim else ElevatedModule)
+                .padding(vertical = 16.dp)
+                .testTag("freeze_pad_button")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AcUnit,
+                    contentDescription = null,
+                    tint = if (freezeOn) StudioAmber else TextSecondary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (freezeOn) "RELEASE PAD" else "FREEZE",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (freezeOn) StudioAmber else TextPrimary
+                )
+            }
+        }
+        DspParamSlider(
+            label = "PAD LEVEL",
+            value = freezeLevel,
+            valueRange = 0f..1f,
+            onValueChange = onFreezeLevelChange,
+            displayText = { v -> String.format("%.0f%%", v * 100f) },
+            testTag = "freeze_level_slider"
+        )
+
+        // ── BASS HAPTICS ──────────────────────────────────────────
+        FxToggleRow(
+            icon = Icons.Rounded.Vibration,
+            title = "BASS YOU CAN FEEL",
+            caption = "Sub-bass drives the vibration motor — the phone rattles on the table.",
+            checked = hapticsOn,
+            onToggle = onToggleHaptics,
+            testTag = "haptics_toggle_button"
+        )
+        if (hapticsOn) {
+            DspParamSlider(
+                label = "INTENSITY",
+                value = hapticsLevel,
+                valueRange = 0.2f..1f,
+                onValueChange = onHapticsLevelChange,
+                displayText = { v -> String.format("%.0f%%", v * 100f) },
+                testTag = "haptics_level_slider"
+            )
+        }
+
+        // ── HEAD-TRACKED STEREO ───────────────────────────────────
+        FxToggleRow(
+            icon = Icons.Rounded.Sensors,
+            title = "HEAD-TRACKED STEREO",
+            caption = "Turn your head — the soundstage rotates with you.",
+            checked = headTrackOn,
+            onToggle = onToggleHeadTrack,
+            testTag = "head_track_toggle_button"
+        )
+        if (headTrackOn) {
+            Box(
+                onClick = onRecenterHead,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(ElevatedModule)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("recenter_head_button")
+            ) {
+                Text(
+                    text = "RECENTER STAGE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
+            }
+        }
+
+        // ── AUTO-DUCK ─────────────────────────────────────────────
+        FxToggleRow(
+            icon = Icons.Rounded.Mic,
+            title = "AUTO-DUCK WHEN YOU SING",
+            caption = "Mic hears your voice — music dips underneath, host-over-a-bed style.",
+            checked = autoDuckOn,
+            onToggle = onToggleAutoDuck,
+            testTag = "auto_duck_toggle_button"
+        )
+    }
+}
+
+@Composable
+private fun FxToggleRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    caption: String,
+    checked: Boolean,
+    onToggle: () -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (checked) StudioAmber else TextSecondary
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (checked) StudioAmber else TextPrimary
+            )
+            Text(
+                text = caption,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted
+            )
+        }
+        Box(
+            onClick = onToggle,
+            modifier = Modifier
+                .clip(RoundedCornerShape(22.dp))
+                .background(if (checked) StudioAmberDim else ElevatedModule)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .testTag(testTag)
+        ) {
+            Text(
+                text = if (checked) "ON" else "OFF",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (checked) StudioAmber else TextSecondary
+            )
+        }
     }
 }

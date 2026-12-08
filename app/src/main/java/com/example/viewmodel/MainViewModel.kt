@@ -2,7 +2,11 @@ package com.example.viewmodel
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.pm.PackageManager
+import android.media.VibrationEffect
 import android.net.Uri
+import android.os.Build
+import android.os.Vibrator
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
@@ -11,6 +15,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.StudioRoomApp
+import com.example.data.DspPreferencesRepository
 import com.example.data.AudioAlbumGroup
 import com.example.data.AudioArtistGroup
 import com.example.data.AudioFolderGroup
@@ -24,6 +29,11 @@ import com.example.dsp.UserPreset
 import com.example.playback.OutputRouteInfo
 import com.example.playback.PlaybackMapper
 import com.example.playback.StudioPlaybackService
+import com.example.playback.VoiceDuckMonitor
+import com.example.ui.theme.AppTheme
+import com.example.ui.theme.StudioTheme
+import kotlin.math.PI
+import kotlin.math.max
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Dispatchers
@@ -185,6 +195,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val vibrator: Vibrator =
+        application.getSystemService(Application.VIBRATOR_SERVICE) as Vibrator
+    private var voiceMonitor: VoiceDuckMonitor? = null
+    private var headCenterYaw: Float? = null
+    private var headSmoothedRot = 0f
+
+    private val _theme = MutableStateFlow(StudioTheme.OBSIDIAN_AMBER)
+    val theme: StateFlow<StudioTheme> = _theme.asStateFlow()
+
+    private val _hapticsOn = MutableStateFlow(false)
+    val hapticsOn: StateFlow<Boolean> = _hapticsOn.asStateFlow()
+
+    private val _hapticsLevel = MutableStateFlow(0.6f)
+    val hapticsLevel: StateFlow<Float> = _hapticsLevel.asStateFlow()
+
+    private val _headTrackOn = MutableStateFlow(false)
+    val headTrackOn: StateFlow<Boolean> = _headTrackOn.asStateFlow()
+
+    private val _autoDuckOn = MutableStateFlow(false)
+    val autoDuckOn: StateFlow<Boolean> = _autoDuckOn.asStateFlow()
+
+    private val _freezeLevel = MutableStateFlow(0.55f)
+    val freezeLevel: StateFlow<Float> = _freezeLevel.asStateFlow()
+
+    private val _freezeOn = MutableStateFlow(false)
+    val freezeOn: StateFlow<Boolean> = _freezeOn.asStateFlow()
+
+    private var fxSaveJob: Job? = null
+
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
     private var positionJob: Job? = null
@@ -229,6 +268,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _dspParams.value = saved
             dspEngine.updateParams(saved)
             applyPlaybackParameters(saved)
+
+            val fx = dspPreferences.fxSettingsFlow.first()
+            val theme = runCatching { StudioTheme.valueOf(fx.theme) }
+                .getOrDefault(StudioTheme.OBSIDIAN_AMBER)
+            _theme.value = theme
+            AppTheme.current = theme
+            _hapticsOn.value = fx.hapticsOn
+            _hapticsLevel.value = fx.hapticsLevel.coerceIn(0f, 1f)
+            _headTrackOn.value = fx.headTrackOn
+            _freezeLevel.value = fx.freezeLevel.coerceIn(0f, 1f)
+            dspEngine.freezeLevel = _freezeLevel.value
+            if (fx.autoDuckOn) {
+                // Restarts capture when RECORD_AUDIO is already granted;
+                // otherwise the state stays on and capture resumes on next grant.
+                setAutoDuck(true)
+            }
         }
         connectMediaController()
     }
@@ -299,7 +354,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun updateTelemetryLoop() {
-        val shouldRun = isUiVisible && (_playbackState.value.isPlaying)
+        val shouldRun = _playbackState.value.isPlaying &&
+            (isUiVisible || _hapticsOn.value)
         telemetryCollector.isActive = shouldRun
         if (shouldRun) {
             if (telemetryJob?.isActive == true) return
@@ -307,6 +363,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 while (isActive && telemetryCollector.isActive) {
                     val snapshot = telemetryCollector.computeTelemetry()
                     _telemetry.value = snapshot
+                    driveHaptics(snapshot)
                     delay(42L) // ~24 fps smooth low-CPU visualizers
                 }
             }
@@ -503,6 +560,135 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         saveDspJob = viewModelScope.launch {
             delay(180L)
             dspPreferences.saveParams(params)
+        }
+    }
+
+    // --- FX & Feel: theme, haptics, head tracking, auto-duck, freeze pad ---
+
+    fun setTheme(theme: StudioTheme) {
+        _theme.value = theme
+        AppTheme.current = theme
+        persistFx()
+    }
+
+    fun toggleHaptics() {
+        _hapticsOn.value = !_hapticsOn.value
+        persistFx()
+        updateTelemetryLoop()
+    }
+
+    fun setHapticsLevel(level: Float) {
+        _hapticsLevel.value = level.coerceIn(0f, 1f)
+        persistFx()
+    }
+
+    fun toggleHeadTrack() {
+        _headTrackOn.value = !_headTrackOn.value
+        if (_headTrackOn.value) {
+            recenterHeadTrack()
+        } else {
+            dspEngine.headRotationTarget = 0f
+            headSmoothedRot = 0f
+        }
+        persistFx()
+    }
+
+    fun recenterHeadTrack() {
+        headCenterYaw = null
+        headSmoothedRot = 0f
+        dspEngine.headRotationTarget = 0f
+    }
+
+    /** Raw yaw from the gyroscope bridge (radians). */
+    fun onHeadYaw(yawRad: Float) {
+        if (!_headTrackOn.value) return
+        val center = headCenterYaw ?: yawRad.also { headCenterYaw = it }
+        var delta = yawRad - center
+        while (delta > PI) delta -= (2f * PI).toFloat()
+        while (delta < -PI) delta += (2f * PI).toFloat()
+        val rot = (delta / (PI / 2.0)).toFloat().coerceIn(-1f, 1f)
+        headSmoothedRot += (rot - headSmoothedRot) * 0.18f
+        dspEngine.headRotationTarget = headSmoothedRot
+    }
+
+    fun toggleAutoDuck() {
+        setAutoDuck(!_autoDuckOn.value)
+    }
+
+    fun setAutoDuck(on: Boolean) {
+        _autoDuckOn.value = on
+        if (on) {
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                app, android.Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                if (voiceMonitor == null) {
+                    voiceMonitor = VoiceDuckMonitor { level ->
+                        dspEngine.duckVoiceLevel = level
+                    }
+                }
+                voiceMonitor?.start()
+            } else {
+                dspEngine.duckVoiceLevel = 0f
+            }
+        } else {
+            voiceMonitor?.stop()
+            dspEngine.duckVoiceLevel = 0f
+        }
+        persistFx()
+    }
+
+    fun toggleFreeze() {
+        if (_freezeOn.value) {
+            dspEngine.unfreeze()
+            _freezeOn.value = false
+        } else {
+            dspEngine.requestFreeze()
+            _freezeOn.value = true
+        }
+    }
+
+    fun setFreezeLevel(level: Float) {
+        _freezeLevel.value = level.coerceIn(0f, 1f)
+        dspEngine.freezeLevel = _freezeLevel.value
+        persistFx()
+    }
+
+    private fun driveHaptics(t: DspTelemetry) {
+        if (!_hapticsOn.value || !_playbackState.value.isPlaying) return
+        val bass = max(t.rawSpectrum.getOrElse(0) { 0f },
+            max(t.rawSpectrum.getOrElse(1) { 0f },
+                max(t.rawSpectrum.getOrElse(2) { 0f }, t.rawSpectrum.getOrElse(3) { 0f })))
+        val level = ((bass - 0.35f) / 0.55f).coerceIn(0f, 1f) * _hapticsLevel.value
+        if (level > 0.08f) {
+            val amp = (level * 255f).toInt().coerceIn(30, 255)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(VibrationEffect.createOneShot(55L, amp))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(55L)
+                }
+            } catch (_: Throwable) {
+                // Some devices reject rapid retriggers; ignore.
+            }
+        }
+    }
+
+    private fun persistFx() {
+        fxSaveJob?.cancel()
+        fxSaveJob = viewModelScope.launch {
+            delay(200L)
+            dspPreferences.saveFxSettings(
+                DspPreferencesRepository.FxSettings(
+                    theme = _theme.value.name,
+                    hapticsOn = _hapticsOn.value,
+                    hapticsLevel = _hapticsLevel.value,
+                    headTrackOn = _headTrackOn.value,
+                    autoDuckOn = _autoDuckOn.value,
+                    freezeLevel = _freezeLevel.value
+                )
+            )
         }
     }
 
@@ -792,6 +978,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         positionJob?.cancel()
         telemetryJob?.cancel()
+        voiceMonitor?.stop()
+        dspEngine.duckVoiceLevel = 0f
+        dspEngine.headRotationTarget = 0f
         telemetryCollector.isActive = false
         mediaController?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }

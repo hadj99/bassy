@@ -3,6 +3,10 @@ package com.example
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -38,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -112,6 +117,13 @@ private fun StudioRoomMainHost(
     val userPresets by viewModel.userPresets.collectAsStateWithLifecycle()
     val abLoop by viewModel.abLoop.collectAsStateWithLifecycle()
     val minDurationSec by viewModel.minDurationSec.collectAsStateWithLifecycle()
+    val appTheme by viewModel.theme.collectAsStateWithLifecycle()
+    val hapticsOn by viewModel.hapticsOn.collectAsStateWithLifecycle()
+    val hapticsLevel by viewModel.hapticsLevel.collectAsStateWithLifecycle()
+    val headTrackOn by viewModel.headTrackOn.collectAsStateWithLifecycle()
+    val autoDuckOn by viewModel.autoDuckOn.collectAsStateWithLifecycle()
+    val freezeOn by viewModel.freezeOn.collectAsStateWithLifecycle()
+    val freezeLevel by viewModel.freezeLevel.collectAsStateWithLifecycle()
 
     val requiredAudioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -194,6 +206,57 @@ private fun StudioRoomMainHost(
             }
         }.toTypedArray()
         permissionLauncher.launch(permsToAsk)
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        if (results[Manifest.permission.RECORD_AUDIO] == true) {
+            viewModel.setAutoDuck(true)
+        }
+    }
+
+    val onToggleAutoDuck: () -> Unit = {
+        if (!autoDuckOn) {
+            val granted = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                viewModel.setAutoDuck(true)
+            } else {
+                micPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+            }
+        } else {
+            viewModel.setAutoDuck(false)
+        }
+    }
+
+    // Head-tracked stereo: feed gyroscope yaw into the view model.
+    val sensorManager = remember {
+        context.getSystemService(android.content.Context.SENSOR_SERVICE) as SensorManager
+    }
+    DisposableEffect(headTrackOn) {
+        var listener: SensorEventListener? = null
+        if (headTrackOn) {
+            val l = object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    val rot = FloatArray(9)
+                    SensorManager.getRotationMatrixFromVector(rot, event.values)
+                    val orient = FloatArray(3)
+                    SensorManager.getOrientation(rot, orient)
+                    viewModel.onHeadYaw(orient[2])
+                }
+
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+            }
+            val sensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+                ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+            if (sensor != null) {
+                sensorManager.registerListener(l, sensor, SensorManager.SENSOR_DELAY_GAME)
+                listener = l
+            }
+        }
+        onDispose { listener?.let { sensorManager.unregisterListener(it) } }
     }
 
     val navigateToTab: (String) -> Unit = { route ->
@@ -328,7 +391,22 @@ private fun StudioRoomMainHost(
                                 onSetLoopA = viewModel::setLoopPointA,
                                 onSetLoopB = viewModel::setLoopPointB,
                                 onToggleAbLoop = viewModel::toggleAbLoop,
-                                onClearAbLoop = viewModel::clearAbLoop
+                                onClearAbLoop = viewModel::clearAbLoop,
+                                theme = appTheme,
+                                onSetTheme = viewModel::setTheme,
+                                hapticsOn = hapticsOn,
+                                hapticsLevel = hapticsLevel,
+                                onToggleHaptics = viewModel::toggleHaptics,
+                                onHapticsLevelChange = viewModel::setHapticsLevel,
+                                headTrackOn = headTrackOn,
+                                onToggleHeadTrack = viewModel::toggleHeadTrack,
+                                onRecenterHead = viewModel::recenterHeadTrack,
+                                autoDuckOn = autoDuckOn,
+                                onToggleAutoDuck = onToggleAutoDuck,
+                                freezeOn = freezeOn,
+                                freezeLevel = freezeLevel,
+                                onToggleFreeze = viewModel::toggleFreeze,
+                                onFreezeLevelChange = viewModel::setFreezeLevel
                             )
                         }
 

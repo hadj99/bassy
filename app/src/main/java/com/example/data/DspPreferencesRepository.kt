@@ -36,6 +36,12 @@ class DspPreferencesRepository(private val context: Context) {
         val LINK_PITCH_SPEED = booleanPreferencesKey("dsp_link_pitch_speed")
         val USER_PRESETS = stringPreferencesKey("user_presets")
         val MIN_DURATION_SEC = intPreferencesKey("library_min_duration_sec")
+        val THEME = stringPreferencesKey("app_theme")
+        val HAPTICS_ON = booleanPreferencesKey("fx_haptics_on")
+        val HAPTICS_LEVEL = floatPreferencesKey("fx_haptics_level")
+        val HEAD_TRACK_ON = booleanPreferencesKey("fx_head_track_on")
+        val AUTO_DUCK_ON = booleanPreferencesKey("fx_auto_duck_on")
+        val FREEZE_LEVEL = floatPreferencesKey("fx_freeze_level")
     }
 
     val dspParamsFlow: Flow<DspParams> = context.dspDataStore.data.map { prefs ->
@@ -181,5 +187,38 @@ class DspPreferencesRepository(private val context: Context) {
             pitchSemitones = o.optDouble("pitch", 0.0).toFloat(),
             linkPitchAndSpeed = o.optBoolean("link", false)
         )
+    }
+
+    // --- FX & Feel / theme settings ---
+
+    data class FxSettings(
+        val theme: String = "OBSIDIAN_AMBER",
+        val hapticsOn: Boolean = false,
+        val hapticsLevel: Float = 0.6f,
+        val headTrackOn: Boolean = false,
+        val autoDuckOn: Boolean = false,
+        val freezeLevel: Float = 0.55f
+    )
+
+    val fxSettingsFlow: Flow<FxSettings> = context.dspDataStore.data.map { prefs ->
+        FxSettings(
+            theme = prefs[Keys.THEME] ?: "OBSIDIAN_AMBER",
+            hapticsOn = prefs[Keys.HAPTICS_ON] ?: false,
+            hapticsLevel = prefs[Keys.HAPTICS_LEVEL] ?: 0.6f,
+            headTrackOn = prefs[Keys.HEAD_TRACK_ON] ?: false,
+            autoDuckOn = prefs[Keys.AUTO_DUCK_ON] ?: false,
+            freezeLevel = prefs[Keys.FREEZE_LEVEL] ?: 0.55f
+        )
+    }
+
+    suspend fun saveFxSettings(fx: FxSettings) {
+        context.dspDataStore.edit { prefs ->
+            prefs[Keys.THEME] = fx.theme
+            prefs[Keys.HAPTICS_ON] = fx.hapticsOn
+            prefs[Keys.HAPTICS_LEVEL] = fx.hapticsLevel
+            prefs[Keys.HEAD_TRACK_ON] = fx.headTrackOn
+            prefs[Keys.AUTO_DUCK_ON] = fx.autoDuckOn
+            prefs[Keys.FREEZE_LEVEL] = fx.freezeLevel
+        }
     }
 }

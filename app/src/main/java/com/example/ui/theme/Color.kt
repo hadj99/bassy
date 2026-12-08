@@ -2,20 +2,22 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Precision Studio Hardware Palette (Obsidian Dark + Warm Amber + Acoustic Cyan)
-val ObsidianBg = Color(0xFF0B0D10)
-val ConsoleSurface = Color(0xFF13171D)
-val ModuleSurface = Color(0xFF1A2029)
-val ElevatedModule = Color(0xFF222935)
-val HairlineBorder = Color(0xFF2A3342)
+// Every color is a getter into AppTheme so switching themes recomposes live.
+// Values at default (Obsidian Amber) are byte-identical to the original palette.
 
-val StudioAmber = Color(0xFFF5A623)
-val StudioAmberDim = Color(0xFF4A3310)
-val AcousticCyan = Color(0xFF38BDF8)
-val AcousticCyanDim = Color(0xFF103447)
-val SignalEmerald = Color(0xFF34D399)
-val LimiterCoral = Color(0xFFFB7185)
+val ObsidianBg: Color get() = Color(AppTheme.palette.bg)
+val ConsoleSurface: Color get() = Color(AppTheme.palette.surface)
+val ModuleSurface: Color get() = Color(AppTheme.palette.module)
+val ElevatedModule: Color get() = Color(AppTheme.palette.elevated)
+val HairlineBorder: Color get() = Color(AppTheme.palette.border)
 
-val TextPrimary = Color(0xFFF1F5F9)
-val TextSecondary = Color(0xFF94A3B8)
-val TextMuted = Color(0xFF64748B)
+val StudioAmber: Color get() = Color(AppTheme.palette.accent)
+val StudioAmberDim: Color get() = Color(AppTheme.palette.accentDim)
+val AcousticCyan: Color get() = Color(AppTheme.palette.accent2)
+val AcousticCyanDim: Color get() = Color(AppTheme.palette.accent2Dim)
+val SignalEmerald: Color get() = Color(AppTheme.palette.emerald)
+val LimiterCoral: Color get() = Color(AppTheme.palette.coral)
+
+val TextPrimary: Color get() = Color(AppTheme.palette.text1)
+val TextSecondary: Color get() = Color(AppTheme.palette.text2)
+val TextMuted: Color get() = Color(AppTheme.palette.text3)
