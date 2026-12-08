@@ -630,7 +630,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun startLightSensor() {
         if (lightRegistered) return
         val mgr = sensorManager
-            ?: (application.getSystemService(Application.SENSOR_SERVICE) as SensorManager)
+            ?: (app.getSystemService(Application.SENSOR_SERVICE) as SensorManager)
                 .also { sensorManager = it }
         val sensor = mgr.getDefaultSensor(Sensor.TYPE_LIGHT) ?: return
         mgr.registerListener(lightListener, sensor, SensorManager.SENSOR_DELAY_UI)
