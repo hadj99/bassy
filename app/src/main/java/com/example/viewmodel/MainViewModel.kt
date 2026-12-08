@@ -3,10 +3,13 @@ package com.example.viewmodel
 import android.app.Application
 import android.content.ComponentName
 import android.content.pm.PackageManager
-import android.os.VibrationEffect
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.media.AudioManager
 import android.net.Uri
-import android.os.Build
-import android.os.Vibrator
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
@@ -28,12 +31,14 @@ import com.example.dsp.StudioPreset
 import com.example.dsp.UserPreset
 import com.example.playback.OutputRouteInfo
 import com.example.playback.PlaybackMapper
+import com.example.playback.VoiceCommandEngine
 import com.example.playback.StudioPlaybackService
 import com.example.playback.VoiceDuckMonitor
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.StudioTheme
 import kotlin.math.PI
-import kotlin.math.max
+import kotlin.math.abs
+import kotlin.math.log10
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +81,15 @@ data class AbLoopState(
 ) {
     val isComplete: Boolean get() = pointAMs != null && pointBMs != null
 }
+
+const val TAKES_PER_WORD = 4
+
+/** UI state for the word-by-word voice enrollment flow. */
+data class VoiceEnrollmentState(
+    val wordIndex: Int,
+    val takeIndex: Int,
+    val recording: Boolean
+)
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -195,20 +209,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val vibrator: Vibrator =
-        application.getSystemService(Application.VIBRATOR_SERVICE) as Vibrator
     private var voiceMonitor: VoiceDuckMonitor? = null
+
+    private val voiceCmd = VoiceCommandEngine { cmd -> handleVoiceCommand(cmd) }
+    private val audioManager: AudioManager =
+        application.getSystemService(Application.AUDIO_SERVICE) as AudioManager
+    private var sensorManager: SensorManager? = null
+    private var lightRegistered = false
+    private var lastLightRoom = -1f
+    private val lightListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            if (!_lightReverbOn.value) return
+            val lux = event.values[0].toDouble()
+            val norm = (log10(lux + 1.0) / log10(401.0)).coerceIn(0.0, 1.0)
+            val room = (1.0 - 0.95 * norm).toFloat().coerceIn(0.05f, 1f)
+            val quantized = (room * 50f).toInt() / 50f
+            if (abs(quantized - lastLightRoom) >= 0.02f) {
+                lastLightRoom = quantized
+                updateRoomSpace(quantized)
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
     private var headCenterYaw: Float? = null
     private var headSmoothedRot = 0f
 
     private val _theme = MutableStateFlow(StudioTheme.OBSIDIAN_AMBER)
     val theme: StateFlow<StudioTheme> = _theme.asStateFlow()
 
-    private val _hapticsOn = MutableStateFlow(false)
-    val hapticsOn: StateFlow<Boolean> = _hapticsOn.asStateFlow()
+    private val _duckDepth = MutableStateFlow(0.62f)
+    val duckDepth: StateFlow<Float> = _duckDepth.asStateFlow()
 
-    private val _hapticsLevel = MutableStateFlow(0.6f)
-    val hapticsLevel: StateFlow<Float> = _hapticsLevel.asStateFlow()
+    private val _lightReverbOn = MutableStateFlow(false)
+    val lightReverbOn: StateFlow<Boolean> = _lightReverbOn.asStateFlow()
+
+    private val _voiceCmdOn = MutableStateFlow(false)
+    val voiceCmdOn: StateFlow<Boolean> = _voiceCmdOn.asStateFlow()
+
+    private val _voiceCmdEnrolled = MutableStateFlow(false)
+    val voiceCmdEnrolled: StateFlow<Boolean> = _voiceCmdEnrolled.asStateFlow()
+
+    private val _enrollment = MutableStateFlow<VoiceEnrollmentState?>(null)
+    val enrollment: StateFlow<VoiceEnrollmentState?> = _enrollment.asStateFlow()
+
+    private val _filesHistory = MutableStateFlow<List<String>>(emptyList())
+    val filesHistory: StateFlow<List<String>> = _filesHistory.asStateFlow()
 
     private val _headTrackOn = MutableStateFlow(false)
     val headTrackOn: StateFlow<Boolean> = _headTrackOn.asStateFlow()
@@ -268,9 +314,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .getOrDefault(StudioTheme.OBSIDIAN_AMBER)
             _theme.value = theme
             AppTheme.current = theme
-            _hapticsOn.value = fx.hapticsOn
-            _hapticsLevel.value = fx.hapticsLevel.coerceIn(0f, 1f)
             _headTrackOn.value = fx.headTrackOn
+            _duckDepth.value = fx.duckDepth.coerceIn(0f, 1f)
+            dspEngine.duckDepth = _duckDepth.value
+            _lightReverbOn.value = fx.lightReverbOn
+            if (fx.lightReverbOn) startLightSensor()
+            voiceCmd.load(fx.voiceTemplates)
+            _voiceCmdEnrolled.value = voiceCmd.hasTemplates
+            _voiceCmdOn.value = fx.voiceCmdOn && voiceCmd.hasTemplates
+            if (_voiceCmdOn.value) updateVoiceMonitor()
             if (fx.autoDuckOn) {
                 // Restarts capture when RECORD_AUDIO is already granted;
                 // otherwise the state stays on and capture resumes on next grant.
@@ -346,8 +398,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun updateTelemetryLoop() {
-        val shouldRun = _playbackState.value.isPlaying &&
-            (isUiVisible || _hapticsOn.value)
+        val shouldRun = _playbackState.value.isPlaying && isUiVisible
         telemetryCollector.isActive = shouldRun
         if (shouldRun) {
             if (telemetryJob?.isActive == true) return
@@ -355,7 +406,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 while (isActive && telemetryCollector.isActive) {
                     val snapshot = telemetryCollector.computeTelemetry()
                     _telemetry.value = snapshot
-                    driveHaptics(snapshot)
                     delay(42L) // ~24 fps smooth low-CPU visualizers
                 }
             }
@@ -555,7 +605,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- FX & Feel: theme, haptics, head tracking, auto-duck ---
+    // --- FX & Feel: theme, head tracking, auto-duck, light reverb, voice cmds ---
 
     fun setTheme(theme: StudioTheme) {
         _theme.value = theme
@@ -563,15 +613,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         persistFx()
     }
 
-    fun toggleHaptics() {
-        _hapticsOn.value = !_hapticsOn.value
+    fun setDuckDepth(depth: Float) {
+        _duckDepth.value = depth.coerceIn(0f, 1f)
+        dspEngine.duckDepth = _duckDepth.value
         persistFx()
-        updateTelemetryLoop()
     }
 
-    fun setHapticsLevel(level: Float) {
-        _hapticsLevel.value = level.coerceIn(0f, 1f)
+    fun toggleLightReverb() = setLightReverb(!_lightReverbOn.value)
+
+    fun setLightReverb(on: Boolean) {
+        _lightReverbOn.value = on
+        if (on) startLightSensor() else stopLightSensor()
         persistFx()
+    }
+
+    private fun startLightSensor() {
+        if (lightRegistered) return
+        val mgr = sensorManager
+            ?: (application.getSystemService(Application.SENSOR_SERVICE) as SensorManager)
+                .also { sensorManager = it }
+        val sensor = mgr.getDefaultSensor(Sensor.TYPE_LIGHT) ?: return
+        mgr.registerListener(lightListener, sensor, SensorManager.SENSOR_DELAY_UI)
+        lightRegistered = true
+    }
+
+    private fun stopLightSensor() {
+        if (!lightRegistered) return
+        sensorManager?.unregisterListener(lightListener)
+        lightRegistered = false
+        lastLightRoom = -1f
     }
 
     fun toggleHeadTrack() {
@@ -609,49 +679,145 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAutoDuck(on: Boolean) {
         _autoDuckOn.value = on
-        if (on) {
-            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
-                app, android.Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-            if (granted) {
-                if (voiceMonitor == null) {
-                    voiceMonitor = VoiceDuckMonitor { level ->
-                        dspEngine.duckVoiceLevel = level
+        updateVoiceMonitor()
+        persistFx()
+    }
+
+    private fun hasMicPermission(): Boolean =
+        androidx.core.content.ContextCompat.checkSelfPermission(
+            app, android.Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
+    /** One shared mic stream powers both auto-duck and voice commands. */
+    private fun updateVoiceMonitor() {
+        val want = _autoDuckOn.value || (_voiceCmdOn.value && voiceCmd.hasTemplates)
+        if (want && hasMicPermission()) {
+            if (voiceMonitor == null) {
+                voiceMonitor = VoiceDuckMonitor(
+                    onLevel = { level ->
+                        dspEngine.duckVoiceLevel =
+                            if (_autoDuckOn.value) level else 0f
+                    },
+                    onPcm = { samples, count ->
+                        if (_voiceCmdOn.value) voiceCmd.feed(samples, count)
                     }
-                }
-                voiceMonitor?.start()
-            } else {
-                dspEngine.duckVoiceLevel = 0f
+                )
             }
+            voiceMonitor?.start()
         } else {
             voiceMonitor?.stop()
             dspEngine.duckVoiceLevel = 0f
         }
+    }
+
+    // --- Voice commands (enrollment + actions) ---
+
+    fun setVoiceCmd(on: Boolean) {
+        _voiceCmdOn.value = on && voiceCmd.hasTemplates
+        updateVoiceMonitor()
         persistFx()
     }
 
-    private fun driveHaptics(t: DspTelemetry) {
-        if (!_hapticsOn.value || !_playbackState.value.isPlaying) return
-        val bass = max(t.rawSpectrum.getOrElse(0) { 0f },
-            max(t.rawSpectrum.getOrElse(1) { 0f },
-                max(t.rawSpectrum.getOrElse(2) { 0f }, t.rawSpectrum.getOrElse(3) { 0f })))
-        // Low threshold + high amplitude floor: every kick lands a solid rattle
-        // even at the default intensity (some phones need >50% duty to move).
-        if (bass > 0.22f) {
-            val norm = ((bass - 0.22f) / 0.78f).coerceIn(0f, 1f)
-            val amp = ((0.60f + 0.40f * norm) * _hapticsLevel.value * 255f)
-                .toInt().coerceIn(90, 255)
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(VibrationEffect.createOneShot(60L, amp))
+    fun beginVoiceEnrollment() {
+        if (_enrollment.value != null) return
+        if (!hasMicPermission()) return
+        voiceCmd.clearTemplates()
+        _voiceCmdEnrolled.value = false
+        _voiceCmdOn.value = true
+        updateVoiceMonitor()
+        _enrollment.value = VoiceEnrollmentState(0, 0, false)
+    }
+
+    fun recordVoiceTake() {
+        val cur = _enrollment.value ?: return
+        if (cur.recording || !hasMicPermission()) return
+        _enrollment.value = cur.copy(recording = true)
+        voiceCmd.beginCapture()
+        viewModelScope.launch {
+            delay(1300L)
+            val frames = voiceCmd.endCapture()
+            val state = _enrollment.value ?: return@launch
+            if (frames == null) {
+                toast("Didn't catch that — try again")
+                _enrollment.value = state.copy(recording = false)
+                return@launch
+            }
+            voiceCmd.addTake(state.wordIndex, frames)
+            var w = state.wordIndex
+            var t = state.takeIndex + 1
+            if (t >= TAKES_PER_WORD) { t = 0; w += 1 }
+            if (w >= VoiceCommandEngine.WORDS.size) {
+                _voiceCmdEnrolled.value = voiceCmd.hasTemplates
+                _voiceCmdOn.value = voiceCmd.hasTemplates
+                updateVoiceMonitor()
+                _enrollment.value = null
+                persistFx()
+                if (voiceCmd.hasTemplates) {
+                    toast("Voice commands ready — try saying NEXT")
                 } else {
-                    @Suppress("DEPRECATION")
-                    vibrator.vibrate(60L)
+                    toast("Enrollment incomplete — retry from the FX tab")
                 }
-            } catch (_: Throwable) {
-                // Some devices reject rapid retriggers; ignore.
+            } else {
+                _enrollment.value = VoiceEnrollmentState(w, t, false)
             }
         }
+    }
+
+    fun cancelVoiceEnrollment() {
+        viewModelScope.launch { voiceCmd.endCapture() }
+        _enrollment.value = null
+        voiceCmd.clearTemplates()
+        _voiceCmdEnrolled.value = false
+        _voiceCmdOn.value = false
+        updateVoiceMonitor()
+        persistFx()
+    }
+
+    private fun handleVoiceCommand(cmd: String) {
+        viewModelScope.launch {
+            when (cmd) {
+                "next" -> { seekNext(); toast("Next") }
+                "prev" -> { seekPrevious(); toast("Previous") }
+                "louder" -> {
+                    audioManager.adjustStreamVolume(
+                        AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0
+                    )
+                    toast("Louder")
+                }
+                "quieter" -> {
+                    audioManager.adjustStreamVolume(
+                        AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0
+                    )
+                    toast("Quieter")
+                }
+                "stop" -> { mediaController?.pause(); toast("Stop") }
+                "play" -> {
+                    val p = mediaController
+                    if (p != null) {
+                        if (p.playbackState == Player.STATE_IDLE && p.mediaItemCount > 0) {
+                            p.prepare()
+                        }
+                        p.play()
+                        toast("Play")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun toast(msg: String) {
+        Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    // --- Files tab (directory history survives tab switches) ---
+
+    fun filesEnterDir(path: String) {
+        _filesHistory.value = _filesHistory.value + path
+    }
+
+    fun filesUp() {
+        val h = _filesHistory.value
+        if (h.isNotEmpty()) _filesHistory.value = h.dropLast(1)
     }
 
     private fun persistFx() {
@@ -661,10 +827,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             dspPreferences.saveFxSettings(
                 DspPreferencesRepository.FxSettings(
                     theme = _theme.value.name,
-                    hapticsOn = _hapticsOn.value,
-                    hapticsLevel = _hapticsLevel.value,
                     headTrackOn = _headTrackOn.value,
-                    autoDuckOn = _autoDuckOn.value
+                    autoDuckOn = _autoDuckOn.value,
+                    duckDepth = _duckDepth.value,
+                    lightReverbOn = _lightReverbOn.value,
+                    voiceCmdOn = _voiceCmdOn.value,
+                    voiceTemplates = if (_voiceCmdEnrolled.value) voiceCmd.encode() else ""
                 )
             )
         }

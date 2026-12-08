@@ -59,6 +59,7 @@ class StudioRoomDspEngine(
     private var activeHeadRot = 0f
 
     @Volatile var duckVoiceLevel = 0f       // 0..1 from the mic monitor
+    @Volatile var duckDepth = 0.62f         // 0..1 from the UI depth slider
     private var activeDuckGain = 1f
     private var duckHoldSamples = 0
 
@@ -379,7 +380,7 @@ class StudioRoomDspEngine(
                 // Head-tracked rotation: differential ITD + gain tilt so the
                 // soundstage slides opposite the way the phone turns.
                 val rot = activeHeadRot
-                val rotDelay = (rot * 18f).roundToInt()
+                val rotDelay = (rot * 28f).roundToInt()
                 val readL = (crossWriteIdx - crossItdSamples - rotDelay) and crossMask
                 val readR = (crossWriteIdx - crossItdSamples + rotDelay) and crossMask
                 val delayedL = crossBufL[readL]
@@ -391,8 +392,8 @@ class StudioRoomDspEngine(
 
                 val directScale = 1f - 0.22f * activeCrossAmount
                 val crossScale = 0.34f * activeCrossAmount
-                val cfL = l * directScale * (1f + 0.55f * rot) + crossShadowR * crossScale
-                val cfR = r * directScale * (1f - 0.55f * rot) + crossShadowL * crossScale
+                val cfL = l * directScale * (1f + 0.75f * rot) + crossShadowR * crossScale
+                val cfR = r * directScale * (1f - 0.75f * rot) + crossShadowL * crossScale
 
                 // 4. Frequency-aware Mid/Side Stereo Width (sub-bass < 95 Hz kept centered)
                 val mid = 0.5f * (cfL + cfR)
@@ -501,7 +502,10 @@ class StudioRoomDspEngine(
             } else if (duckHoldSamples > 0) {
                 duckHoldSamples -= 1
             }
-            val duckTarget = if (duckHoldSamples > 0) 0.38f else 1f
+            // depth 0 -> no duck (target 1.0); depth 1 -> -12 dB (target 0.25)
+            val duckTarget = if (duckHoldSamples > 0) {
+                1f - duckDepth.coerceIn(0f, 1f) * 0.75f
+            } else 1f
             val duckCoeff = if (duckTarget < activeDuckGain) 0.0035f else 0.0012f
             activeDuckGain += (duckTarget - activeDuckGain) * duckCoeff
             if (activeDuckGain < 0.9985f || activeDuckGain > 1.0015f) {

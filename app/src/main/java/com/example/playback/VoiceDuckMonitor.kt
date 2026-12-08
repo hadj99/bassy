@@ -13,7 +13,10 @@ import kotlin.math.sqrt
  *
  * Capture stops itself on any error (missing permission, device in use, etc.).
  */
-class VoiceDuckMonitor(private val onLevel: (Float) -> Unit) {
+class VoiceDuckMonitor(
+    private val onLevel: (Float) -> Unit,
+    private val onPcm: ((ShortArray, Int) -> Unit)? = null
+) {
 
     private var worker: Thread? = null
 
@@ -78,6 +81,7 @@ class VoiceDuckMonitor(private val onLevel: (Float) -> Unit) {
             while (running) {
                 val read = record.read(buf, 0, buf.size)
                 if (read <= 0) break
+                onPcm?.invoke(buf, read)
                 var sumSq = 0.0
                 for (i in 0 until read) {
                     val v = buf[i] / 32768.0

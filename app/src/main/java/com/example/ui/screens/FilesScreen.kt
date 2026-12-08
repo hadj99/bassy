@@ -55,11 +55,15 @@ private val AUDIO_EXTENSIONS = setOf(
  */
 @Composable
 fun FilesScreen(
+    historyPaths: List<String>,
+    onEnterDir: (String) -> Unit,
+    onUp: () -> Unit,
     onPlayFiles: (List<File>, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val root = remember { Environment.getExternalStorageDirectory() }
-    var history by remember { mutableStateOf(listOf<File>()) }
+    // History lives in the view model so the tab survives tab switches.
+    val history = remember(historyPaths) { historyPaths.map { File(it) } }
     val dir = history.lastOrNull() ?: root
 
     var dirs by remember { mutableStateOf(listOf<File>()) }
@@ -91,7 +95,7 @@ fun FilesScreen(
     }
 
     BackHandler(enabled = history.isNotEmpty()) {
-        history = history.dropLast(1)
+        onUp()
     }
 
     Column(
@@ -108,7 +112,7 @@ fun FilesScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (history.isNotEmpty()) {
-                IconButton(onClick = { history = history.dropLast(1) }) {
+                IconButton(onClick = onUp) {
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowUp,
                         contentDescription = "Up one folder",
@@ -151,7 +155,7 @@ fun FilesScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { history = history + d }
+                        .clickable { onEnterDir(d.absolutePath) }
                         .background(
                             ConsoleSurface, RoundedCornerShape(10.dp)
                         )

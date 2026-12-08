@@ -26,7 +26,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Sensors
-import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -82,6 +83,9 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.StudioTheme
+import com.example.playback.VoiceCommandEngine
+import com.example.viewmodel.TAKES_PER_WORD
+import com.example.viewmodel.VoiceEnrollmentState
 import com.example.viewmodel.AbLoopState
 import com.example.viewmodel.PlaybackUiState
 import java.util.Locale
@@ -126,15 +130,22 @@ fun StudioConsoleScreen(
     onClearAbLoop: () -> Unit,
     theme: StudioTheme,
     onSetTheme: (StudioTheme) -> Unit,
-    hapticsOn: Boolean,
-    hapticsLevel: Float,
-    onToggleHaptics: () -> Unit,
-    onHapticsLevelChange: (Float) -> Unit,
     headTrackOn: Boolean,
     onToggleHeadTrack: () -> Unit,
     onRecenterHead: () -> Unit,
     autoDuckOn: Boolean,
     onToggleAutoDuck: () -> Unit,
+    duckDepth: Float,
+    onDuckDepthChange: (Float) -> Unit,
+    lightReverbOn: Boolean,
+    onToggleLightReverb: () -> Unit,
+    voiceCmdOn: Boolean,
+    voiceCmdEnrolled: Boolean,
+    enrollment: VoiceEnrollmentState?,
+    onToggleVoiceCmd: () -> Unit,
+    onRecordVoiceTake: () -> Unit,
+    onCancelEnrollment: () -> Unit,
+    onRetrainVoice: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedRackTab by remember { mutableIntStateOf(0) } // 0=Room&DSP, 1=EQ, 2=Speed&Pitch
@@ -217,7 +228,7 @@ fun StudioConsoleScreen(
                         ConsoleRackTabs(
                             selectedTab = selectedRackTab,
                             dspParams = dspParams,
-                            fxActive = hapticsOn || headTrackOn || autoDuckOn,
+                            fxActive = headTrackOn || autoDuckOn || lightReverbOn || voiceCmdOn,
                             onSelectTab = { selectedRackTab = it }
                         )
                         ActiveRackModule(
@@ -236,15 +247,22 @@ fun StudioConsoleScreen(
                             onPitchChange = onPitchChange,
                             onToggleLinkPitchSpeed = onToggleLinkPitchSpeed,
                             onResetSpeedPitch = onResetSpeedPitch,
-                            hapticsOn = hapticsOn,
-                            hapticsLevel = hapticsLevel,
-                            onToggleHaptics = onToggleHaptics,
-                            onHapticsLevelChange = onHapticsLevelChange,
                             headTrackOn = headTrackOn,
                             onToggleHeadTrack = onToggleHeadTrack,
                             onRecenterHead = onRecenterHead,
                             autoDuckOn = autoDuckOn,
-                            onToggleAutoDuck = onToggleAutoDuck
+                            onToggleAutoDuck = onToggleAutoDuck,
+                            duckDepth = duckDepth,
+                            onDuckDepthChange = onDuckDepthChange,
+                            lightReverbOn = lightReverbOn,
+                            onToggleLightReverb = onToggleLightReverb,
+                            voiceCmdOn = voiceCmdOn,
+                            voiceCmdEnrolled = voiceCmdEnrolled,
+                            enrollment = enrollment,
+                            onToggleVoiceCmd = onToggleVoiceCmd,
+                            onRecordVoiceTake = onRecordVoiceTake,
+                            onCancelEnrollment = onCancelEnrollment,
+                            onRetrainVoice = onRetrainVoice
                         )
                     }
                 }
@@ -303,7 +321,7 @@ fun StudioConsoleScreen(
                 ConsoleRackTabs(
                     selectedTab = selectedRackTab,
                     dspParams = dspParams,
-                    fxActive = hapticsOn || headTrackOn || autoDuckOn,
+                    fxActive = headTrackOn || autoDuckOn || lightReverbOn || voiceCmdOn,
                     onSelectTab = { selectedRackTab = it }
                 )
                 ActiveRackModule(
@@ -322,15 +340,22 @@ fun StudioConsoleScreen(
                     onPitchChange = onPitchChange,
                     onToggleLinkPitchSpeed = onToggleLinkPitchSpeed,
                     onResetSpeedPitch = onResetSpeedPitch,
-                    hapticsOn = hapticsOn,
-                    hapticsLevel = hapticsLevel,
-                    onToggleHaptics = onToggleHaptics,
-                    onHapticsLevelChange = onHapticsLevelChange,
                     headTrackOn = headTrackOn,
                     onToggleHeadTrack = onToggleHeadTrack,
                     onRecenterHead = onRecenterHead,
                     autoDuckOn = autoDuckOn,
-                    onToggleAutoDuck = onToggleAutoDuck
+                    onToggleAutoDuck = onToggleAutoDuck,
+                    duckDepth = duckDepth,
+                    onDuckDepthChange = onDuckDepthChange,
+                    lightReverbOn = lightReverbOn,
+                    onToggleLightReverb = onToggleLightReverb,
+                    voiceCmdOn = voiceCmdOn,
+                    voiceCmdEnrolled = voiceCmdEnrolled,
+                    enrollment = enrollment,
+                    onToggleVoiceCmd = onToggleVoiceCmd,
+                    onRecordVoiceTake = onRecordVoiceTake,
+                    onCancelEnrollment = onCancelEnrollment,
+                    onRetrainVoice = onRetrainVoice
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -422,15 +447,22 @@ private fun ActiveRackModule(
     onPitchChange: (Float) -> Unit,
     onToggleLinkPitchSpeed: () -> Unit,
     onResetSpeedPitch: () -> Unit,
-    hapticsOn: Boolean,
-    hapticsLevel: Float,
-    onToggleHaptics: () -> Unit,
-    onHapticsLevelChange: (Float) -> Unit,
     headTrackOn: Boolean,
     onToggleHeadTrack: () -> Unit,
     onRecenterHead: () -> Unit,
     autoDuckOn: Boolean,
-    onToggleAutoDuck: () -> Unit
+    onToggleAutoDuck: () -> Unit,
+    duckDepth: Float,
+    onDuckDepthChange: (Float) -> Unit,
+    lightReverbOn: Boolean,
+    onToggleLightReverb: () -> Unit,
+    voiceCmdOn: Boolean,
+    voiceCmdEnrolled: Boolean,
+    enrollment: VoiceEnrollmentState?,
+    onToggleVoiceCmd: () -> Unit,
+    onRecordVoiceTake: () -> Unit,
+    onCancelEnrollment: () -> Unit,
+    onRetrainVoice: () -> Unit
 ) {
     when (selectedTab) {
         0 -> DspSlidersSection(
@@ -459,15 +491,22 @@ private fun ActiveRackModule(
             onReset = onResetSpeedPitch
         )
         else -> FxFeelSection(
-            hapticsOn = hapticsOn,
-            hapticsLevel = hapticsLevel,
-            onToggleHaptics = onToggleHaptics,
-            onHapticsLevelChange = onHapticsLevelChange,
             headTrackOn = headTrackOn,
             onToggleHeadTrack = onToggleHeadTrack,
             onRecenterHead = onRecenterHead,
             autoDuckOn = autoDuckOn,
-            onToggleAutoDuck = onToggleAutoDuck
+            onToggleAutoDuck = onToggleAutoDuck,
+            duckDepth = duckDepth,
+            onDuckDepthChange = onDuckDepthChange,
+            lightReverbOn = lightReverbOn,
+            onToggleLightReverb = onToggleLightReverb,
+            voiceCmdOn = voiceCmdOn,
+            voiceCmdEnrolled = voiceCmdEnrolled,
+            enrollment = enrollment,
+            onToggleVoiceCmd = onToggleVoiceCmd,
+            onRecordVoiceTake = onRecordVoiceTake,
+            onCancelEnrollment = onCancelEnrollment,
+            onRetrainVoice = onRetrainVoice
         )
     }
 }
@@ -1193,38 +1232,24 @@ private fun DspParamSlider(
 
 @Composable
 private fun FxFeelSection(
-    hapticsOn: Boolean,
-    hapticsLevel: Float,
-    onToggleHaptics: () -> Unit,
-    onHapticsLevelChange: (Float) -> Unit,
     headTrackOn: Boolean,
     onToggleHeadTrack: () -> Unit,
     onRecenterHead: () -> Unit,
     autoDuckOn: Boolean,
-    onToggleAutoDuck: () -> Unit
+    onToggleAutoDuck: () -> Unit,
+    duckDepth: Float,
+    onDuckDepthChange: (Float) -> Unit,
+    lightReverbOn: Boolean,
+    onToggleLightReverb: () -> Unit,
+    voiceCmdOn: Boolean,
+    voiceCmdEnrolled: Boolean,
+    enrollment: VoiceEnrollmentState?,
+    onToggleVoiceCmd: () -> Unit,
+    onRecordVoiceTake: () -> Unit,
+    onCancelEnrollment: () -> Unit,
+    onRetrainVoice: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-
-        // ── BASS HAPTICS ──────────────────────────────────────────
-        FxToggleRow(
-            icon = Icons.Rounded.Vibration,
-            title = "BASS YOU CAN FEEL",
-            caption = "Sub-bass drives the vibration motor — the phone rattles on the table.",
-            checked = hapticsOn,
-            onToggle = onToggleHaptics,
-            testTag = "haptics_toggle_button"
-        )
-        if (hapticsOn) {
-            DspParamSlider(
-                label = "INTENSITY",
-                value = hapticsLevel,
-                valueRange = 0.2f..1f,
-                valueText = String.format("%.0f%%", hapticsLevel * 100f),
-                isBypassed = false,
-                onValueChange = onHapticsLevelChange,
-                testTag = "haptics_level_slider"
-            )
-        }
 
         // ── HEAD-TRACKED STEREO ───────────────────────────────────
         FxToggleRow(
@@ -1256,11 +1281,125 @@ private fun FxFeelSection(
         FxToggleRow(
             icon = Icons.Rounded.Mic,
             title = "AUTO-DUCK WHEN YOU SING",
-            caption = "Mic hears your voice — music dips underneath, host-over-a-bed style.",
+            caption = "Mic hears your voice (or any loud sound) — music dips underneath.",
             checked = autoDuckOn,
             onToggle = onToggleAutoDuck,
             testTag = "auto_duck_toggle_button"
         )
+        if (autoDuckOn) {
+            DspParamSlider(
+                label = "DUCK DEPTH",
+                value = duckDepth,
+                valueRange = 0f..1f,
+                valueText = String.format("%.0f%%", duckDepth * 100f),
+                isBypassed = false,
+                onValueChange = onDuckDepthChange,
+                testTag = "duck_depth_slider"
+            )
+        }
+
+        // ── LIGHT DRIVES SOUND ─────────────────────────────────────
+        FxToggleRow(
+            icon = Icons.Rounded.Lightbulb,
+            title = "LIGHT DRIVES SOUND",
+            caption = "Dark room = cathedral reverb, lamp in your face = dry closet.",
+            checked = lightReverbOn,
+            onToggle = onToggleLightReverb,
+            testTag = "light_reverb_toggle_button"
+        )
+
+        // ── VOICE COMMANDS ─────────────────────────────────────────
+        FxToggleRow(
+            icon = Icons.Rounded.Hearing,
+            title = "VOICE COMMANDS",
+            caption = if (voiceCmdEnrolled) {
+                "Taught on your voice — say NEXT, PREV, LOUDER, QUIETER, STOP or PLAY."
+            } else {
+                "Teach it your voice: record 6 words, then control playback by mouth."
+            },
+            checked = voiceCmdOn,
+            onToggle = onToggleVoiceCmd,
+            testTag = "voice_cmd_toggle_button"
+        )
+        if (voiceCmdEnrolled && enrollment == null) {
+            Box(
+                modifier = Modifier
+                    .clickable(onClick = onRetrainVoice)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(ElevatedModule)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("retrain_voice_button")
+            ) {
+                Text(
+                    text = "RETRAIN",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
+            }
+        }
+
+        // ── ENROLLMENT DIALOG ──────────────────────────────────────
+        if (enrollment != null) {
+            val word = VoiceCommandEngine.WORDS[enrollment.wordIndex]
+            AlertDialog(
+                onDismissRequest = { if (!enrollment.recording) onCancelEnrollment() },
+                title = {
+                    Text(
+                        text = "TEACH \"$word\"",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = StudioAmber
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Take ${enrollment.takeIndex + 1} of $TAKES_PER_WORD — " +
+                                "say the word naturally, like you would across a room.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextPrimary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            repeat(TAKES_PER_WORD) { i ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (i < enrollment.takeIndex) StudioAmber
+                                            else ElevatedModule
+                                        )
+                                )
+                            }
+                        }
+                        Text(
+                            text = "After this: " +
+                                VoiceCommandEngine.WORDS
+                                    .drop(enrollment.wordIndex + 1)
+                                    .joinToString(", ")
+                                    .ifEmpty { "last word" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = onRecordVoiceTake,
+                        enabled = !enrollment.recording
+                    ) {
+                        Text(
+                            text = if (enrollment.recording) "LISTENING…" else "RECORD",
+                            color = StudioAmber
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onCancelEnrollment) {
+                        Text("CANCEL", color = TextMuted)
+                    }
+                }
+            )
+        }
     }
 }
 

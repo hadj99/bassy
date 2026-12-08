@@ -122,8 +122,12 @@ private fun StudioRoomMainHost(
     val abLoop by viewModel.abLoop.collectAsStateWithLifecycle()
     val minDurationSec by viewModel.minDurationSec.collectAsStateWithLifecycle()
     val appTheme by viewModel.theme.collectAsStateWithLifecycle()
-    val hapticsOn by viewModel.hapticsOn.collectAsStateWithLifecycle()
-    val hapticsLevel by viewModel.hapticsLevel.collectAsStateWithLifecycle()
+    val duckDepth by viewModel.duckDepth.collectAsStateWithLifecycle()
+    val lightReverbOn by viewModel.lightReverbOn.collectAsStateWithLifecycle()
+    val voiceCmdOn by viewModel.voiceCmdOn.collectAsStateWithLifecycle()
+    val voiceCmdEnrolled by viewModel.voiceCmdEnrolled.collectAsStateWithLifecycle()
+    val enrollment by viewModel.enrollment.collectAsStateWithLifecycle()
+    val filesHistory by viewModel.filesHistory.collectAsStateWithLifecycle()
     val headTrackOn by viewModel.headTrackOn.collectAsStateWithLifecycle()
     val autoDuckOn by viewModel.autoDuckOn.collectAsStateWithLifecycle()
 
@@ -215,6 +219,29 @@ private fun StudioRoomMainHost(
     ) { results ->
         if (results[Manifest.permission.RECORD_AUDIO] == true) {
             viewModel.setAutoDuck(true)
+        }
+    }
+
+    val enrollPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        if (results[Manifest.permission.RECORD_AUDIO] == true) {
+            viewModel.beginVoiceEnrollment()
+        }
+    }
+
+    val onToggleVoiceCmd: () -> Unit = {
+        if (voiceCmdEnrolled) {
+            viewModel.setVoiceCmd(!voiceCmdOn)
+        } else if (!voiceCmdOn) {
+            val granted = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                viewModel.beginVoiceEnrollment()
+            } else {
+                enrollPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+            }
         }
     }
 
@@ -397,15 +424,22 @@ private fun StudioRoomMainHost(
                                 onClearAbLoop = viewModel::clearAbLoop,
                                 theme = appTheme,
                                 onSetTheme = viewModel::setTheme,
-                                hapticsOn = hapticsOn,
-                                hapticsLevel = hapticsLevel,
-                                onToggleHaptics = viewModel::toggleHaptics,
-                                onHapticsLevelChange = viewModel::setHapticsLevel,
                                 headTrackOn = headTrackOn,
                                 onToggleHeadTrack = viewModel::toggleHeadTrack,
                                 onRecenterHead = viewModel::recenterHeadTrack,
                                 autoDuckOn = autoDuckOn,
-                                onToggleAutoDuck = onToggleAutoDuck
+                                onToggleAutoDuck = onToggleAutoDuck,
+                                duckDepth = duckDepth,
+                                onDuckDepthChange = viewModel::setDuckDepth,
+                                lightReverbOn = lightReverbOn,
+                                onToggleLightReverb = viewModel::toggleLightReverb,
+                                voiceCmdOn = voiceCmdOn,
+                                voiceCmdEnrolled = voiceCmdEnrolled,
+                                enrollment = enrollment,
+                                onToggleVoiceCmd = onToggleVoiceCmd,
+                                onRecordVoiceTake = viewModel::recordVoiceTake,
+                                onCancelEnrollment = viewModel::cancelVoiceEnrollment,
+                                onRetrainVoice = { viewModel.beginVoiceEnrollment() }
                             )
                         }
 
@@ -447,6 +481,9 @@ private fun StudioRoomMainHost(
 
                         composable(ROUTE_FILES) {
                             FilesScreen(
+                                historyPaths = filesHistory,
+                                onEnterDir = viewModel::filesEnterDir,
+                                onUp = viewModel::filesUp,
                                 onPlayFiles = viewModel::playFiles
                             )
                         }

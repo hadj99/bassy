@@ -8,8 +8,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Bass-haptics: sub-bass drives the vibration motor -->
-    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Auto-duck: mic hears your voice and dips the music -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- ExoPlayer's setWakeMode(WAKE_MODE_LOCAL) acquires a wake lock as soon
