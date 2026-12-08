@@ -109,6 +109,9 @@ private fun StudioRoomMainHost(
     val selectedArtist by viewModel.selectedArtist.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
     val hasAudioPermission by viewModel.hasAudioPermission.collectAsStateWithLifecycle()
+    val userPresets by viewModel.userPresets.collectAsStateWithLifecycle()
+    val abLoop by viewModel.abLoop.collectAsStateWithLifecycle()
+    val minDurationSec by viewModel.minDurationSec.collectAsStateWithLifecycle()
 
     val requiredAudioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -316,7 +319,16 @@ private fun StudioRoomMainHost(
                                 onPrevious = viewModel::seekPrevious,
                                 onToggleShuffle = viewModel::toggleShuffle,
                                 onCycleRepeat = viewModel::cycleRepeatMode,
-                                onOpenLibrary = { navigateToTab(ROUTE_LIBRARY) }
+                                onOpenLibrary = { navigateToTab(ROUTE_LIBRARY) },
+                                userPresets = userPresets,
+                                onSavePreset = viewModel::saveUserPreset,
+                                onLoadPreset = viewModel::loadUserPreset,
+                                onDeletePreset = viewModel::deleteUserPreset,
+                                abLoop = abLoop,
+                                onSetLoopA = viewModel::setLoopPointA,
+                                onSetLoopB = viewModel::setLoopPointB,
+                                onToggleAbLoop = viewModel::toggleAbLoop,
+                                onClearAbLoop = viewModel::clearAbLoop
                             )
                         }
 
@@ -344,6 +356,8 @@ private fun StudioRoomMainHost(
                                 onOpenFolder = viewModel::openFolder,
                                 onOpenAlbum = viewModel::openAlbum,
                                 onOpenArtist = viewModel::openArtist,
+                                minDurationSec = minDurationSec,
+                                onMinDurationChange = viewModel::setMinDurationFilter,
                                 onPlayTracks = { list, idx ->
                                     viewModel.playTracks(list, idx)
                                 },

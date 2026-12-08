@@ -48,6 +48,12 @@ class StudioRoomDspEngine(
     private val airShelfL = BiquadFilter()
     private val airShelfR = BiquadFilter()
 
+    // Pitch-shift anti-aliasing lowpass: tracks the downstream Sonic pitch ratio
+    // so content above Nyquist/pitchRatio never folds back into the audible band
+    // when the song is pitched up (always engaged; transparent at ratio <= 1).
+    private val aaLpfL = BiquadFilter()
+    private val aaLpfR = BiquadFilter()
+
     // 5-Band Studio Graphic EQ filters + active flags to skip flat 0dB bands
     private val eqFiltersL = Array(EqBandConfig.BAND_COUNT) { BiquadFilter() }
     private val eqFiltersR = Array(EqBandConfig.BAND_COUNT) { BiquadFilter() }
@@ -157,6 +163,8 @@ class StudioRoomDspEngine(
 
         hpfL.setHighPass(sampleRate, 28f, 0.707f)
         hpfR.setHighPass(sampleRate, 28f, 0.707f)
+        aaLpfL.setLowPass(sampleRate, 0.45f * sampleRate, 0.707f)
+        aaLpfR.setLowPass(sampleRate, 0.45f * sampleRate, 0.707f)
         sideHpf.setHighPass(sampleRate, 95f, 0.707f)
         roomHpfL.setHighPass(sampleRate, 180f, 0.707f)
         roomHpfR.setHighPass(sampleRate, 180f, 0.707f)
@@ -185,6 +193,8 @@ class StudioRoomDspEngine(
         presenceR.reset()
         airShelfL.reset()
         airShelfR.reset()
+        aaLpfL.reset()
+        aaLpfR.reset()
         for (b in 0 until EqBandConfig.BAND_COUNT) {
             eqFiltersL[b].reset()
             eqFiltersR[b].reset()
@@ -241,6 +251,13 @@ class StudioRoomDspEngine(
         airShelfL.setHighShelf(sampleRate, 9500f, p.presenceDb * 0.45f)
         airShelfR.setHighShelf(sampleRate, 9500f, p.presenceDb * 0.45f)
 
+        // Anti-alias cutoff follows the pitch ratio (transparent when <= 1.02).
+        // sampleRate is always >= 8000, so 0.45*sampleRate >= 3600 > 800 (min bound).
+        val aaCutoffHz = (0.5f * sampleRate / p.pitchRatio.coerceAtLeast(1.02f))
+            .coerceIn(800f, 0.45f * sampleRate)
+        aaLpfL.setLowPass(sampleRate, aaCutoffHz, 0.707f)
+        aaLpfR.setLowPass(sampleRate, aaCutoffHz, 0.707f)
+
         var eqAvgDb = 0f
         for (b in 0 until EqBandConfig.BAND_COUNT) {
             val gainDb = p.eqBandsDb.getOrElse(b) { 0f }.coerceIn(EqBandConfig.MIN_DB, EqBandConfig.MAX_DB)
@@ -267,8 +284,8 @@ class StudioRoomDspEngine(
         }
         eqAvgDb /= EqBandConfig.BAND_COUNT.toFloat()
 
-        // Reverb decay maps 0..1 -> feedback 0.45 .. 0.84 (never unstable)
-        combFeedback = 0.45f + p.reverbDecay.coerceIn(0f, 1f) * 0.39f
+        // Reverb decay maps 0..1 -> feedback 0.45 .. 0.92 (stays < 1 with comb damping)
+        combFeedback = 0.45f + p.reverbDecay.coerceIn(0f, 1f) * 0.47f
 
         // Loudness-matched A/B compensation across EQ, crossfeed, room, and reverb
         val eqEnergyCompDb = -(p.subBassDb * 0.14f + p.presenceDb * 0.16f + midBassCutDb * 0.12f + eqAvgDb * 0.38f)
@@ -291,7 +308,7 @@ class StudioRoomDspEngine(
         val targetCross = p.crossfeedAmount.coerceIn(0f, 1f)
         val targetRoom = p.roomSpace.coerceIn(0f, 1f)
         val targetReverb = p.reverbAmount.coerceIn(0f, 1f)
-        val targetWidth = p.stereoWidth.coerceIn(0.5f, 1.6f)
+        val targetWidth = p.stereoWidth.coerceIn(0.5f, 2.4f)
         val slew = 0.0018f
 
         val crossMask = crossDelaySize - 1
@@ -338,6 +355,10 @@ class StudioRoomDspEngine(
                 r = presenceR.process(r)
                 l = airShelfL.process(l)
                 r = airShelfR.process(r)
+
+                // Pitch-shift anti-aliasing (transparent at normal pitch)
+                l = aaLpfL.process(l)
+                r = aaLpfR.process(r)
 
                 // 3. Stereo Crossfeed (ITD + Acoustic Head Shadowing LPF)
                 crossBufL[crossWriteIdx] = l

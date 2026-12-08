@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,6 +73,7 @@ import com.example.data.PlaylistWithTracks
 import com.example.ui.components.TrackArtworkThumb
 import com.example.ui.components.formatDurationMs
 import com.example.ui.theme.AcousticCyan
+import com.example.ui.theme.AcousticCyanDim
 import com.example.ui.theme.ConsoleSurface
 import com.example.ui.theme.ElevatedModule
 import com.example.ui.theme.HairlineBorder
@@ -108,6 +110,8 @@ fun LibraryScreen(
     onOpenFolder: (String?) -> Unit,
     onOpenAlbum: (Long?) -> Unit,
     onOpenArtist: (String?) -> Unit,
+    minDurationSec: Int,
+    onMinDurationChange: (Int) -> Unit,
     onPlayTracks: (List<AudioTrack>, Int) -> Unit,
     onPlayNext: (AudioTrack) -> Unit,
     onAddToQueue: (AudioTrack) -> Unit,
@@ -258,6 +262,67 @@ fun LibraryScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = if (active) StudioAmber else TextSecondary
                     )
+                }
+            }
+
+            // Hide tracks by length (0 = show everything)
+            val lengthOptions = listOf(
+                0 to "All lengths",
+                15 to "\u2265 15 sec",
+                30 to "\u2265 30 sec",
+                60 to "\u2265 1 min",
+                120 to "\u2265 2 min",
+                300 to "\u2265 5 min"
+            )
+            val lengthLabel = lengthOptions.firstOrNull { it.first == minDurationSec }?.second
+                ?: if (minDurationSec > 0) "\u2265 ${minDurationSec}s" else "All lengths"
+            var lengthMenuOpen by remember { mutableStateOf(false) }
+            Box {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (minDurationSec > 0) AcousticCyanDim else ConsoleSurface)
+                        .border(
+                            width = 1.dp,
+                            color = if (minDurationSec > 0) AcousticCyan else HairlineBorder,
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        .clickable { lengthMenuOpen = true }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("length_filter_button"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Timer,
+                        contentDescription = "Filter by song length",
+                        tint = if (minDurationSec > 0) AcousticCyan else TextSecondary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = lengthLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (minDurationSec > 0) AcousticCyan else TextSecondary
+                    )
+                }
+                DropdownMenu(
+                    expanded = lengthMenuOpen,
+                    onDismissRequest = { lengthMenuOpen = false }
+                ) {
+                    lengthOptions.forEach { (sec, label) ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = label,
+                                    color = if (sec == minDurationSec) StudioAmber else TextPrimary
+                                )
+                            },
+                            onClick = {
+                                onMinDurationChange(sec)
+                                lengthMenuOpen = false
+                            }
+                        )
+                    }
                 }
             }
         }

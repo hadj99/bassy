@@ -20,6 +20,7 @@ import com.example.dsp.DspParams
 import com.example.dsp.DspTelemetry
 import com.example.dsp.EqBandConfig
 import com.example.dsp.StudioPreset
+import com.example.dsp.UserPreset
 import com.example.playback.OutputRouteInfo
 import com.example.playback.PlaybackMapper
 import com.example.playback.StudioPlaybackService
@@ -56,6 +57,15 @@ data class PlaybackUiState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF
 )
+
+/** A-B loop region markers. Null points mean "not set yet". */
+data class AbLoopState(
+    val pointAMs: Long? = null,
+    val pointBMs: Long? = null,
+    val enabled: Boolean = false
+) {
+    val isComplete: Boolean get() = pointAMs != null && pointBMs != null
+}
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -98,6 +108,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
+    val userPresets: StateFlow<List<UserPreset>> = dspPreferences.userPresetsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val minDurationSec: StateFlow<Int> = dspPreferences.minDurationSecFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    private val _abLoop = MutableStateFlow(AbLoopState())
+    val abLoop: StateFlow<AbLoopState> = _abLoop.asStateFlow()
+
     private val _hasAudioPermission = MutableStateFlow(false)
     val hasAudioPermission: StateFlow<Boolean> = _hasAudioPermission.asStateFlow()
 
@@ -107,20 +126,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = emptyList()
     )
 
-    val filteredTracks: StateFlow<List<AudioTrack>> = combine(_allTracks, _searchQuery) { tracks, q ->
-        val query = q.trim()
-        if (query.isEmpty()) {
-            tracks
-        } else {
-            tracks.filter {
-                it.title.contains(query, ignoreCase = true) ||
-                    it.artist.contains(query, ignoreCase = true) ||
-                    it.album.contains(query, ignoreCase = true) ||
-                    it.folderName.contains(query, ignoreCase = true) ||
-                    it.formatLabel.contains(query, ignoreCase = true)
+    val filteredTracks: StateFlow<List<AudioTrack>> =
+        combine(_allTracks, _searchQuery, minDurationSec) { tracks, q, minSec ->
+            val query = q.trim()
+            val minMs = minSec * 1000L
+            tracks.filter { track ->
+                // Length filter: hide tracks shorter than minSec (0 = off).
+                // durationMs == 0 means "unknown" (some SAF files) - never hide those.
+                val passesLength = minMs <= 0L || track.durationMs == 0L || track.durationMs >= minMs
+                if (!passesLength) {
+                    false
+                } else if (query.isEmpty()) {
+                    true
+                } else {
+                    track.title.contains(query, ignoreCase = true) ||
+                        track.artist.contains(query, ignoreCase = true) ||
+                        track.album.contains(query, ignoreCase = true) ||
+                        track.folderName.contains(query, ignoreCase = true) ||
+                        track.formatLabel.contains(query, ignoreCase = true)
+                }
             }
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val folderGroups: StateFlow<List<AudioFolderGroup>> = filteredTracks.combine(_libraryTab) { tracks, _ ->
         tracks.groupBy { it.folderPath }
@@ -173,6 +199,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (_abLoop.value.pointAMs != null || _abLoop.value.pointBMs != null) {
+                _abLoop.value = AbLoopState() // loop points belong to the previous song
+            }
             syncPlaybackState()
             enrichCurrentTrackMetadata()
         }
@@ -243,16 +272,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         positionJob = viewModelScope.launch {
             while (isActive) {
                 val player = mediaController
-                if (player != null && player.isPlaying) {
+                if (player != null) {
                     val pos = player.currentPosition.coerceAtLeast(0L)
                     val dur = player.duration.takeIf { it > 0L } ?: _playbackState.value.durationMs
                     _playbackState.value = _playbackState.value.copy(
                         currentPositionMs = pos,
                         durationMs = dur
                     )
+                    enforceAbLoop(player, pos)
                 }
                 delay(250L)
             }
+        }
+    }
+
+    private fun enforceAbLoop(player: MediaController, pos: Long) {
+        val loop = _abLoop.value
+        if (!loop.enabled) return
+        val a = loop.pointAMs ?: return
+        val b = loop.pointBMs ?: return
+        if (b <= a) return
+        if (pos >= b) {
+            player.seekTo(a)
+            _playbackState.value = _playbackState.value.copy(currentPositionMs = a)
         }
     }
 
@@ -363,17 +405,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateStereoWidth(value: Float) {
         val cur = _dspParams.value
-        applyDspParams(cur.copy(stereoWidth = value.coerceIn(0.5f, 1.6f), isBypassed = false))
+        applyDspParams(cur.copy(stereoWidth = value.coerceIn(0.5f, 2.4f), isBypassed = false))
     }
 
     fun updateSubBass(db: Float) {
         val cur = _dspParams.value
-        applyDspParams(cur.copy(subBassDb = db.coerceIn(-6f, 6f), isBypassed = false))
+        applyDspParams(cur.copy(subBassDb = db.coerceIn(-12f, 12f), isBypassed = false))
     }
 
     fun updatePresence(db: Float) {
         val cur = _dspParams.value
-        applyDspParams(cur.copy(presenceDb = db.coerceIn(-4f, 6f), isBypassed = false))
+        applyDspParams(cur.copy(presenceDb = db.coerceIn(-8f, 12f), isBypassed = false))
     }
 
     fun updateEqBand(bandIndex: Int, gainDb: Float) {
@@ -392,7 +434,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateSpeed(speed: Float) {
         val cur = _dspParams.value
-        val clamped = speed.coerceIn(0.5f, 2.0f)
+        val clamped = speed.coerceIn(0.25f, 4.0f)
         val nextPitch = if (cur.linkPitchAndSpeed) {
             DspParams.speedToSemitones(clamped)
         } else {
@@ -448,7 +490,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun applyPlaybackParameters(params: DspParams) {
         mediaController?.setPlaybackParameters(
             PlaybackParameters(
-                params.playbackSpeed.coerceIn(0.5f, 2.0f),
+                params.playbackSpeed.coerceIn(0.25f, 4.0f),
                 params.pitchRatio.coerceIn(0.5f, 2.0f)
             )
         )
@@ -462,6 +504,76 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             delay(180L)
             dspPreferences.saveParams(params)
         }
+    }
+
+    // --- User Presets (save / load / delete named snapshots) ---
+
+    fun saveUserPreset(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val current = _dspParams.value
+            val existing = dspPreferences.userPresetsFlow.first()
+            val withoutSameName = existing.filterNot { it.name.equals(trimmed, ignoreCase = true) }
+            dspPreferences.saveUserPresets(withoutSameName + UserPreset(trimmed, current))
+        }
+    }
+
+    fun loadUserPreset(preset: UserPreset) {
+        applyDspParams(preset.params)
+    }
+
+    fun deleteUserPreset(name: String) {
+        viewModelScope.launch {
+            val existing = dspPreferences.userPresetsFlow.first()
+            dspPreferences.saveUserPresets(existing.filterNot { it.name == name })
+        }
+    }
+
+    // --- Library length filter ---
+
+    fun setMinDurationFilter(seconds: Int) {
+        viewModelScope.launch {
+            dspPreferences.setMinDurationSec(seconds)
+        }
+    }
+
+    // --- A-B Loop ---
+
+    fun setLoopPointA() {
+        if (_playbackState.value.currentTrack == null) return
+        val pos = _playbackState.value.currentPositionMs.coerceAtLeast(0L)
+        val cur = _abLoop.value
+        // Setting A past the current B invalidates B (re-set it afterwards).
+        _abLoop.value = if (cur.pointBMs != null && pos >= cur.pointBMs) {
+            cur.copy(pointAMs = pos, pointBMs = null, enabled = false)
+        } else {
+            cur.copy(pointAMs = pos)
+        }
+    }
+
+    fun setLoopPointB() {
+        if (_playbackState.value.currentTrack == null) return
+        val pos = _playbackState.value.currentPositionMs.coerceAtLeast(0L)
+        val cur = _abLoop.value
+        if (cur.pointAMs == null) return // A must exist first for a meaningful region
+        // Keep A < B: if B would land before A, swap the markers instead.
+        val next = if (cur.pointAMs > pos) {
+            cur.copy(pointAMs = pos, pointBMs = cur.pointAMs)
+        } else {
+            cur.copy(pointBMs = pos)
+        }
+        _abLoop.value = next
+    }
+
+    fun toggleAbLoop() {
+        val cur = _abLoop.value
+        if (!cur.isComplete) return
+        _abLoop.value = cur.copy(enabled = !cur.enabled)
+    }
+
+    fun clearAbLoop() {
+        _abLoop.value = AbLoopState()
     }
 
     // --- Library & Scanning ---

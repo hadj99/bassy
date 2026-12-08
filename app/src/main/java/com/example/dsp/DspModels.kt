@@ -34,8 +34,8 @@ object EqBandConfig {
     val FREQUENCIES_HZ = floatArrayOf(60f, 230f, 910f, 3600f, 12000f)
     val LABELS = listOf("60", "230", "910", "3.6k", "12k")
     const val BAND_COUNT = 5
-    const val MIN_DB = -9f
-    const val MAX_DB = 9f
+    const val MIN_DB = -15f
+    const val MAX_DB = 15f
 }
 
 data class DspParams(
@@ -45,16 +45,17 @@ data class DspParams(
     val roomSpace: Float = 0.24f,         // 0.0f .. 1.0f
     val reverbAmount: Float = 0.14f,      // 0.0f .. 1.0f
     val reverbDecay: Float = 0.45f,       // 0.0f .. 1.0f
-    val stereoWidth: Float = 1.04f,       // 0.50f .. 1.60f
-    val subBassDb: Float = 1.2f,          // -6.0f .. +6.0f dB
-    val presenceDb: Float = 1.8f,         // -4.0f .. +6.0f dB
+    val stereoWidth: Float = 1.04f,       // 0.50f .. 2.40f
+    val subBassDb: Float = 1.2f,          // -12.0f .. +12.0f dB
+    val presenceDb: Float = 1.8f,         // -8.0f .. +12.0f dB
     val eqBandsDb: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
-    val playbackSpeed: Float = 1.0f,      // 0.50f .. 2.00f
-    val pitchSemitones: Float = 0.0f,     // -12.0f .. +12.0f
+    val playbackSpeed: Float = 1.0f,      // 0.25f .. 4.00f
+    val pitchSemitones: Float = 0.0f,     // -12.0f .. +12.0f (kept Sonic-safe)
     val linkPitchAndSpeed: Boolean = false
 ) {
     val pitchRatio: Float
         get() = if (linkPitchAndSpeed) {
+            // Turntable/tape mode: pitch follows speed, capped at 2x (Sonic-safe).
             playbackSpeed.coerceIn(0.5f, 2.0f)
         } else {
             semitonesToPitchRatio(pitchSemitones)
@@ -66,7 +67,9 @@ data class DspParams(
         }
 
         fun speedToSemitones(speed: Float): Float {
-            val safe = speed.coerceIn(0.5f, 2.0f).toDouble()
+            // Output stays within the pitch slider's -12..+12 display range even
+            // when speed goes beyond 2x (the real pitch comes from pitchRatio).
+            val safe = speed.coerceIn(0.25f, 4.0f).toDouble()
             return (12.0 * ln(safe) / ln(2.0)).toFloat().coerceIn(-12f, 12f)
         }
 
@@ -150,3 +153,9 @@ data class DspTelemetry(
         return result
     }
 }
+
+/** A user-saved snapshot of the full DSP state, addressable by name. */
+data class UserPreset(
+    val name: String,
+    val params: DspParams
+)

@@ -53,9 +53,11 @@ import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.ModuleSurface
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.StudioAmber
+import com.example.ui.theme.StudioAmberDim
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.viewmodel.AbLoopState
 import com.example.viewmodel.PlaybackUiState
 import java.util.Locale
 
@@ -107,6 +109,11 @@ fun ActiveTrackTransportCard(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onBrowseLibrary: () -> Unit,
+    abLoop: AbLoopState = AbLoopState(),
+    onSetLoopA: () -> Unit = {},
+    onSetLoopB: () -> Unit = {},
+    onToggleAbLoop: () -> Unit = {},
+    onClearAbLoop: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val track = playbackState.currentTrack
@@ -199,6 +206,56 @@ fun ActiveTrackTransportCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = TextMuted
             )
+        }
+
+        // --- A-B Loop row ---
+        if (track != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AbLoopChip(
+                    label = if (abLoop.pointAMs != null) "A ${formatDurationMs(abLoop.pointAMs)}" else "SET A",
+                    highlighted = abLoop.pointAMs != null,
+                    enabled = true,
+                    onClick = onSetLoopA,
+                    testTag = "ab_set_a_button"
+                )
+                AbLoopChip(
+                    label = if (abLoop.pointBMs != null) "B ${formatDurationMs(abLoop.pointBMs)}" else "SET B",
+                    highlighted = abLoop.pointBMs != null,
+                    enabled = true,
+                    onClick = onSetLoopB,
+                    testTag = "ab_set_b_button"
+                )
+                AbLoopChip(
+                    label = if (abLoop.enabled) "A-B ON" else "A-B LOOP",
+                    highlighted = abLoop.enabled,
+                    enabled = abLoop.isComplete,
+                    onClick = onToggleAbLoop,
+                    testTag = "ab_loop_toggle_button"
+                )
+                if (abLoop.pointAMs != null || abLoop.pointBMs != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ModuleSurface)
+                            .border(1.dp, HairlineBorder, RoundedCornerShape(8.dp))
+                            .clickable(onClick = onClearAbLoop)
+                            .padding(horizontal = 9.dp, vertical = 7.dp)
+                            .testTag("ab_loop_clear_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "CLEAR",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                    }
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(4.dp))
@@ -351,5 +408,39 @@ fun MiniPlayerBar(
                 tint = TextPrimary
             )
         }
+    }
+}
+
+@Composable
+private fun AbLoopChip(
+    label: String,
+    highlighted: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (highlighted) StudioAmberDim else ModuleSurface)
+            .border(
+                width = 1.dp,
+                color = if (highlighted) StudioAmber else HairlineBorder,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = when {
+                !enabled -> TextMuted
+                highlighted -> StudioAmber
+                else -> TextPrimary
+            }
+        )
     }
 }

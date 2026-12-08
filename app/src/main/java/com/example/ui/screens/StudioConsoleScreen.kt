@@ -19,13 +19,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -33,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,6 +56,7 @@ import com.example.dsp.DspParams
 import com.example.dsp.DspTelemetry
 import com.example.dsp.EqBandConfig
 import com.example.dsp.StudioPreset
+import com.example.dsp.UserPreset
 import com.example.playback.OutputRouteInfo
 import com.example.ui.components.ActiveTrackTransportCard
 import com.example.ui.components.SpectrumAnalyzerCard
@@ -66,6 +75,7 @@ import com.example.ui.theme.StudioAmberDim
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.viewmodel.AbLoopState
 import com.example.viewmodel.PlaybackUiState
 import java.util.Locale
 import kotlin.math.abs
@@ -77,6 +87,10 @@ fun StudioConsoleScreen(
     playbackState: PlaybackUiState,
     outputRoute: OutputRouteInfo,
     onSelectPreset: (StudioPreset) -> Unit,
+    userPresets: List<UserPreset>,
+    onSavePreset: (String) -> Unit,
+    onLoadPreset: (UserPreset) -> Unit,
+    onDeletePreset: (String) -> Unit,
     onToggleBypassAB: () -> Unit,
     onCrossfeedChange: (Float) -> Unit,
     onRoomSpaceChange: (Float) -> Unit,
@@ -98,6 +112,11 @@ fun StudioConsoleScreen(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onOpenLibrary: () -> Unit,
+    abLoop: AbLoopState,
+    onSetLoopA: () -> Unit,
+    onSetLoopB: () -> Unit,
+    onToggleAbLoop: () -> Unit,
+    onClearAbLoop: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedRackTab by remember { mutableIntStateOf(0) } // 0=Room&DSP, 1=EQ, 2=Speed&Pitch
@@ -152,7 +171,12 @@ fun StudioConsoleScreen(
                             onPrevious = onPrevious,
                             onToggleShuffle = onToggleShuffle,
                             onCycleRepeat = onCycleRepeat,
-                            onBrowseLibrary = onOpenLibrary
+                            onBrowseLibrary = onOpenLibrary,
+                            abLoop = abLoop,
+                            onSetLoopA = onSetLoopA,
+                            onSetLoopB = onSetLoopB,
+                            onToggleAbLoop = onToggleAbLoop,
+                            onClearAbLoop = onClearAbLoop
                         )
                     }
                     Column(
@@ -164,7 +188,11 @@ fun StudioConsoleScreen(
                         PresetSelectorSection(
                             selectedPreset = dspParams.preset,
                             isBypassed = dspParams.isBypassed,
-                            onSelectPreset = onSelectPreset
+                            onSelectPreset = onSelectPreset,
+                            userPresets = userPresets,
+                            onSavePreset = onSavePreset,
+                            onLoadPreset = onLoadPreset,
+                            onDeletePreset = onDeletePreset
                         )
                         ConsoleRackTabs(
                             selectedTab = selectedRackTab,
@@ -216,7 +244,12 @@ fun StudioConsoleScreen(
                     onPrevious = onPrevious,
                     onToggleShuffle = onToggleShuffle,
                     onCycleRepeat = onCycleRepeat,
-                    onBrowseLibrary = onOpenLibrary
+                    onBrowseLibrary = onOpenLibrary,
+                    abLoop = abLoop,
+                    onSetLoopA = onSetLoopA,
+                    onSetLoopB = onSetLoopB,
+                    onToggleAbLoop = onToggleAbLoop,
+                    onClearAbLoop = onClearAbLoop
                 )
                 SpectrumAnalyzerCard(
                     telemetry = telemetry,
@@ -229,7 +262,11 @@ fun StudioConsoleScreen(
                 PresetSelectorSection(
                     selectedPreset = dspParams.preset,
                     isBypassed = dspParams.isBypassed,
-                    onSelectPreset = onSelectPreset
+                    onSelectPreset = onSelectPreset,
+                    userPresets = userPresets,
+                    onSavePreset = onSavePreset,
+                    onLoadPreset = onLoadPreset,
+                    onDeletePreset = onDeletePreset
                 )
                 ConsoleRackTabs(
                     selectedTab = selectedRackTab,
@@ -437,8 +474,59 @@ private fun ConsoleHeaderBar(
 private fun PresetSelectorSection(
     selectedPreset: StudioPreset,
     isBypassed: Boolean,
-    onSelectPreset: (StudioPreset) -> Unit
+    onSelectPreset: (StudioPreset) -> Unit,
+    userPresets: List<UserPreset>,
+    onSavePreset: (String) -> Unit,
+    onLoadPreset: (UserPreset) -> Unit,
+    onDeletePreset: (String) -> Unit
 ) {
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var presetNameDraft by remember { mutableStateOf("") }
+
+    if (showSaveDialog) {
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            containerColor = ConsoleSurface,
+            title = { Text("Save current sound as a preset", color = TextPrimary) },
+            text = {
+                OutlinedTextField(
+                    value = presetNameDraft,
+                    onValueChange = { presetNameDraft = it.take(40) },
+                    singleLine = true,
+                    placeholder = { Text("Preset name (e.g. Night Jazz)", color = TextMuted) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        focusedBorderColor = StudioAmber,
+                        unfocusedBorderColor = HairlineBorder,
+                        focusedContainerColor = ModuleSurface,
+                        unfocusedContainerColor = ModuleSurface
+                    ),
+                    modifier = Modifier.testTag("preset_name_input")
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSavePreset(presetNameDraft)
+                        presetNameDraft = ""
+                        showSaveDialog = false
+                    },
+                    enabled = presetNameDraft.isNotBlank()
+                ) {
+                    Icon(Icons.Rounded.Save, contentDescription = null, tint = StudioAmber, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("SAVE", color = StudioAmber)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) {
+                    Text("CANCEL", color = TextSecondary)
+                }
+            }
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -504,6 +592,101 @@ private fun PresetSelectorSection(
             style = MaterialTheme.typography.bodySmall,
             color = TextMuted
         )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // --- User-saved presets: name them, reload them, delete them ---
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (userPresets.isEmpty()) "MY PRESETS" else "MY PRESETS (${userPresets.size})",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary
+            )
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(StudioAmberDim)
+                    .border(1.dp, StudioAmber, RoundedCornerShape(8.dp))
+                    .clickable {
+                        presetNameDraft = ""
+                        showSaveDialog = true
+                    }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("save_preset_button"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "Save preset",
+                    tint = StudioAmber,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "SAVE CURRENT",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = StudioAmber
+                )
+            }
+        }
+
+        if (userPresets.isEmpty()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Dial in your sound, then tap SAVE CURRENT to keep it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted
+            )
+        } else {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                userPresets.forEach { preset ->
+                    val active = false // builtin preset row shows selection state
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(ModuleSurface)
+                            .border(
+                                width = 1.dp,
+                                color = if (active) StudioAmber else HairlineBorder,
+                                shape = RoundedCornerShape(9.dp)
+                            )
+                            .clickable { onLoadPreset(preset) }
+                            .padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp)
+                            .testTag("user_preset_${preset.name}"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = preset.name,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = StudioAmber,
+                            maxLines = 1
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Delete preset ${preset.name}",
+                            tint = TextMuted,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .clickable { onDeletePreset(preset.name) }
+                                .testTag("delete_user_preset_${preset.name}")
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -566,7 +749,7 @@ private fun DspSlidersSection(
         DspParamSlider(
             label = stringResource(R.string.label_stereo_width),
             value = dspParams.stereoWidth,
-            valueRange = 0.5f..1.6f,
+            valueRange = 0.5f..2.4f,
             valueText = "${(dspParams.stereoWidth * 100f).toInt()}%",
             isBypassed = dspParams.isBypassed,
             onValueChange = onStereoWidthChange,
@@ -575,7 +758,7 @@ private fun DspSlidersSection(
         DspParamSlider(
             label = stringResource(R.string.label_sub_bass),
             value = dspParams.subBassDb,
-            valueRange = -6f..6f,
+            valueRange = -12f..12f,
             valueText = String.format(Locale.US, "%+.1f dB", dspParams.subBassDb),
             isBypassed = dspParams.isBypassed,
             onValueChange = onSubBassChange,
@@ -584,7 +767,7 @@ private fun DspSlidersSection(
         DspParamSlider(
             label = stringResource(R.string.label_presence),
             value = dspParams.presenceDb,
-            valueRange = -4f..6f,
+            valueRange = -8f..12f,
             valueText = String.format(Locale.US, "%+.1f dB", dspParams.presenceDb),
             isBypassed = dspParams.isBypassed,
             onValueChange = onPresenceChange,
@@ -757,7 +940,7 @@ private fun SpeedPitchSection(
         DspParamSlider(
             label = stringResource(R.string.label_music_speed),
             value = speed,
-            valueRange = 0.5f..2.0f,
+            valueRange = 0.25f..4.0f,
             valueText = String.format(Locale.US, "%.2fx", speed),
             isBypassed = false,
             accentColor = if (isLinked) AcousticCyan else StudioAmber,
@@ -766,14 +949,15 @@ private fun SpeedPitchSection(
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf(0.75f, 0.90f, 1.00f, 1.15f, 1.25f).forEach { presetSpeed ->
+            listOf(0.25f, 0.50f, 0.75f, 0.90f, 1.00f, 1.15f, 1.25f, 1.50f, 2.00f, 3.00f, 4.00f).forEach { presetSpeed ->
                 val selected = abs(speed - presetSpeed) < 0.015f
                 Box(
                     modifier = Modifier
-                        .weight(1f)
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (selected) StudioAmberDim else ModuleSurface)
                         .border(
@@ -782,7 +966,7 @@ private fun SpeedPitchSection(
                             shape = RoundedCornerShape(8.dp)
                         )
                         .clickable { onSpeedChange(presetSpeed) }
-                        .padding(vertical = 7.dp),
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -797,7 +981,7 @@ private fun SpeedPitchSection(
         // Pitch Shift Slider + Semitone Step Buttons
         DspParamSlider(
             label = stringResource(R.string.label_pitch_shift),
-            value = pitchSemitones,
+            value = pitchSemitones.coerceIn(-12f, 12f),
             valueRange = -12f..12f,
             valueText = String.format(Locale.US, "%+.1f st", pitchSemitones),
             isBypassed = false,
@@ -807,31 +991,35 @@ private fun SpeedPitchSection(
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf(-2f to "-2 st", -1f to "-1 st", 0f to "0 st", 1f to "+1 st", 2f to "+2 st").forEach { (delta, label) ->
-                val onTap = {
-                    if (delta == 0f) {
-                        onPitchChange(0f)
-                    } else {
-                        onPitchChange((pitchSemitones + delta).coerceIn(-12f, 12f))
-                    }
-                }
+            listOf(-12f, -7f, -5f, -4f, -2f, -1f, 0f, 1f, 2f, 4f, 5f, 7f, 12f).forEach { semis ->
+                val label = if (semis > 0f) "+${semis.toInt()} st" else "${semis.toInt()} st"
+                val selected = abs(pitchSemitones - semis) < 0.05f
                 Box(
                     modifier = Modifier
-                        .weight(1f)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(ModuleSurface)
-                        .border(1.dp, HairlineBorder, RoundedCornerShape(8.dp))
-                        .clickable(onClick = onTap)
-                        .padding(vertical = 8.dp),
+                        .background(if (selected) StudioAmberDim else ModuleSurface)
+                        .border(
+                            width = 1.dp,
+                            color = if (selected) StudioAmber else HairlineBorder,
+                            shape = RoundedCornerShape(8.dp)
+                        )
+                        .clickable { onPitchChange(semis) }
+                        .padding(horizontal = 9.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (delta == 0f) AcousticCyan else TextPrimary
+                        color = when {
+                            semis == 0f -> AcousticCyan
+                            selected -> StudioAmber
+                            else -> TextPrimary
+                        }
                     )
                 }
             }
