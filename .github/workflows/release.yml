@@ -34,7 +34,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          APK=$(ls dist/StudioRoomDSP-*.apk 2>/dev/null | grep -v '\.part_' | head -n1)
+          # Newest version wins when several versions coexist in dist/
+          APK=$(ls dist/StudioRoomDSP-*.apk 2>/dev/null | grep -v '\.part_' | sort -V | tail -n1)
           test -n "$APK" -a -f "$APK" || { echo "::error::APK missing from dist/"; exit 1; }
           SHA=$(sha256sum "$APK" | cut -d' ' -f1)
           TAG="${{ github.event.inputs.tag }}"
