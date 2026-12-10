@@ -30,6 +30,13 @@ class DspPreferencesRepository(private val context: Context) {
         val SPEED = floatPreferencesKey("dsp_playback_speed")
         val PITCH_ST = floatPreferencesKey("dsp_pitch_semitones")
         val LINK_PITCH_SPEED = booleanPreferencesKey("dsp_link_pitch_speed")
+        val DRIVE = floatPreferencesKey("dsp_drive")
+        val BIT_CRUSH = floatPreferencesKey("dsp_bit_crush")
+        val TREMOLO_DEPTH = floatPreferencesKey("dsp_tremolo_depth")
+        val TREMOLO_RATE = floatPreferencesKey("dsp_tremolo_rate")
+        val PHASER = floatPreferencesKey("dsp_phaser")
+        val FLANGER = floatPreferencesKey("dsp_flanger")
+        val CHORUS = floatPreferencesKey("dsp_chorus")
     }
 
     val dspParamsFlow: Flow<DspParams> = context.dspDataStore.data.map { prefs ->
@@ -57,7 +64,14 @@ class DspPreferencesRepository(private val context: Context) {
             eqBandsDb = eqBands,
             playbackSpeed = prefs[Keys.SPEED] ?: 1.0f,
             pitchSemitones = prefs[Keys.PITCH_ST] ?: 0.0f,
-            linkPitchAndSpeed = prefs[Keys.LINK_PITCH_SPEED] ?: false
+            linkPitchAndSpeed = prefs[Keys.LINK_PITCH_SPEED] ?: false,
+            driveAmount = prefs[Keys.DRIVE] ?: 0f,
+            bitCrushAmount = prefs[Keys.BIT_CRUSH] ?: 0f,
+            tremoloDepth = prefs[Keys.TREMOLO_DEPTH] ?: 0f,
+            tremoloRateHz = prefs[Keys.TREMOLO_RATE] ?: 5f,
+            phaserAmount = prefs[Keys.PHASER] ?: 0f,
+            flangerAmount = prefs[Keys.FLANGER] ?: 0f,
+            chorusAmount = prefs[Keys.CHORUS] ?: 0f
         )
     }
 
@@ -76,6 +90,13 @@ class DspPreferencesRepository(private val context: Context) {
             prefs[Keys.SPEED] = params.playbackSpeed
             prefs[Keys.PITCH_ST] = params.pitchSemitones
             prefs[Keys.LINK_PITCH_SPEED] = params.linkPitchAndSpeed
+            prefs[Keys.DRIVE] = params.driveAmount
+            prefs[Keys.BIT_CRUSH] = params.bitCrushAmount
+            prefs[Keys.TREMOLO_DEPTH] = params.tremoloDepth
+            prefs[Keys.TREMOLO_RATE] = params.tremoloRateHz
+            prefs[Keys.PHASER] = params.phaserAmount
+            prefs[Keys.FLANGER] = params.flangerAmount
+            prefs[Keys.CHORUS] = params.chorusAmount
         }
     }
 }

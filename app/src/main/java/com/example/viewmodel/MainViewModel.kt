@@ -3,6 +3,7 @@ package com.example.viewmodel
 import android.app.Application
 import android.content.ComponentName
 import android.net.Uri
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
@@ -16,10 +17,18 @@ import com.example.data.AudioArtistGroup
 import com.example.data.AudioFolderGroup
 import com.example.data.AudioTrack
 import com.example.data.PlaylistWithTracks
+import com.example.data.PlaylistFilter
 import com.example.dsp.DspParams
 import com.example.dsp.DspTelemetry
 import com.example.dsp.EqBandConfig
+import com.example.dsp.LoopAction
+import com.example.dsp.LoopController
+import com.example.dsp.LoopPhase
+import com.example.dsp.LoopPoints
+import com.example.dsp.LoopState
 import com.example.dsp.StudioPreset
+import com.example.dsp.TrackAnalysis
+import com.example.dsp.UserPreset
 import com.example.playback.OutputRouteInfo
 import com.example.playback.PlaybackMapper
 import com.example.playback.StudioPlaybackService
@@ -63,6 +72,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val dspEngine = app.dspEngine
     private val telemetryCollector = app.telemetryCollector
     private val dspPreferences = app.dspPreferences
+    private val settingsStore = app.settingsStore
+    private val trackAnalyzer = app.trackAnalyzer
     private val audioScanner = app.audioScanner
     private val playlistRepo = app.playlistRepository
 
@@ -100,6 +111,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _hasAudioPermission = MutableStateFlow(false)
     val hasAudioPermission: StateFlow<Boolean> = _hasAudioPermission.asStateFlow()
+
+    // --- Release 2.0 state: loops, user presets, analysis, playlist filter ---
+
+    private val _loopState = MutableStateFlow(LoopState())
+    val loopState: StateFlow<LoopState> = _loopState.asStateFlow()
+
+    private val _userPresets = MutableStateFlow<List<UserPreset>>(emptyList())
+    val userPresets: StateFlow<List<UserPreset>> = _userPresets.asStateFlow()
+
+    private val _trackAnalyses = MutableStateFlow<Map<String, TrackAnalysis>>(emptyMap())
+    val trackAnalyses: StateFlow<Map<String, TrackAnalysis>> = _trackAnalyses.asStateFlow()
+
+    private val _analyzingUris = MutableStateFlow<Set<String>>(emptySet())
+    val analyzingUris: StateFlow<Set<String>> = _analyzingUris.asStateFlow()
+
+    private val _playlistFilter = MutableStateFlow(PlaylistFilter())
+    val playlistFilter: StateFlow<PlaylistFilter> = _playlistFilter.asStateFlow()
 
     val playlists: StateFlow<List<PlaylistWithTracks>> = playlistRepo.playlists.stateIn(
         scope = viewModelScope,
@@ -164,6 +192,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var positionJob: Job? = null
     private var telemetryJob: Job? = null
     private var saveDspJob: Job? = null
+    private var analysisJob: Job? = null
+    private var pendingAnalysisKey: String? = null
+    private var lastLoopSeekAt = 0L
     private var isUiVisible = true
 
     private val playerListener = object : Player.Listener {
@@ -175,6 +206,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             syncPlaybackState()
             enrichCurrentTrackMetadata()
+            resetLoopsForNewTrack()
+            _playbackState.value.currentTrack?.let { analyzeTrack(it) }
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
@@ -200,6 +233,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _dspParams.value = saved
             dspEngine.updateParams(saved)
             applyPlaybackParameters(saved)
+        }
+        viewModelScope.launch {
+            _userPresets.value = settingsStore.userPresets.first()
+            _trackAnalyses.value = settingsStore.analysisCache.first()
+            _playlistFilter.value = settingsStore.playlistFilter.first()
         }
         connectMediaController()
     }
@@ -250,10 +288,150 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         currentPositionMs = pos,
                         durationMs = dur
                     )
+                    enforceLoops(player, pos)
                 }
-                delay(250L)
+                // Loop cycling needs a tight tick so short A→B regions stay in time;
+                // otherwise 250 ms is plenty and saves battery.
+                delay(if (_loopState.value.isActive) 60L else 250L)
             }
         }
+    }
+
+    // --- A/B/C/D Loop controls ---
+
+    private fun enforceLoops(player: MediaController, positionMs: Long) {
+        val state = _loopState.value
+        if (!state.isActive) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastLoopSeekAt < LoopController.SEEK_GRACE_MS) return
+
+        when (val action = LoopController.nextAction(positionMs, state.points, state.phase)) {
+            null -> Unit
+            is LoopAction.SwitchPhase -> {
+                _loopState.value = state.copy(phase = action.phase)
+            }
+            is LoopAction.SeekTo -> {
+                player.seekTo(action.positionMs.coerceAtLeast(0L))
+                lastLoopSeekAt = now
+                _loopState.value = state.copy(phase = action.phase)
+            }
+        }
+    }
+
+    fun setLoopPoint(point: Char) {
+        val pos = _playbackState.value.currentPositionMs.coerceAtLeast(0L)
+        val cur = _loopState.value.points
+        val next = when (point.uppercaseChar()) {
+            'A' -> cur.copy(a = pos)
+            'B' -> cur.copy(b = pos)
+            'C' -> cur.copy(c = pos)
+            'D' -> cur.copy(d = pos)
+            else -> cur
+        }
+        _loopState.value = _loopState.value.copy(points = next)
+    }
+
+    fun clearLoopPoint(point: Char) {
+        val cur = _loopState.value.points
+        val next = when (point.uppercaseChar()) {
+            'A' -> cur.copy(a = null)
+            'B' -> cur.copy(b = null)
+            'C' -> cur.copy(c = null)
+            'D' -> cur.copy(d = null)
+            else -> cur
+        }
+        _loopState.value = _loopState.value.copy(points = next)
+    }
+
+    fun clearAllLoops() {
+        _loopState.value = LoopState()
+    }
+
+    fun toggleLoopCycling() {
+        val cur = _loopState.value
+        _loopState.value = cur.copy(cycling = !cur.cycling)
+    }
+
+    private fun resetLoopsForNewTrack() {
+        _loopState.value = LoopState()
+    }
+
+    // --- User presets (save / apply / delete) ---
+
+    fun saveUserPreset(name: String) {
+        val cleanName = name.trim().ifBlank { "Preset" }
+        val preset = UserPreset(
+            id = "p${System.currentTimeMillis()}${(Math.random() * 1000).toInt()}",
+            name = cleanName,
+            params = _dspParams.value,
+            createdAt = System.currentTimeMillis()
+        )
+        val next = _userPresets.value + preset
+        _userPresets.value = next
+        viewModelScope.launch { settingsStore.saveUserPresets(next) }
+    }
+
+    fun applyUserPreset(preset: UserPreset) {
+        val restored = preset.params
+        applyDspParams(restored)
+        applyPlaybackParameters(restored)
+    }
+
+    fun deleteUserPreset(id: String) {
+        val next = _userPresets.value.filterNot { it.id == id }
+        _userPresets.value = next
+        viewModelScope.launch { settingsStore.saveUserPresets(next) }
+    }
+
+    // --- BPM / Key analysis ---
+
+    fun analysisFor(track: AudioTrack?): TrackAnalysis? {
+        if (track == null) return null
+        return _trackAnalyses.value[track.contentUri.toString()]
+    }
+
+    fun isAnalyzing(track: AudioTrack?): Boolean {
+        if (track == null) return false
+        return track.contentUri.toString() in _analyzingUris.value
+    }
+
+    private fun analyzeTrack(track: AudioTrack) {
+        val key = track.contentUri.toString()
+        if (_trackAnalyses.value.containsKey(key)) return
+        if (key in _analyzingUris.value) return
+        // Clear the in-flight marker of the previous track before cancelling its job,
+        // otherwise that row would show "ANALYZING…" forever.
+        pendingAnalysisKey?.let { _analyzingUris.value = _analyzingUris.value - it }
+        analysisJob?.cancel()
+        pendingAnalysisKey = key
+        _analyzingUris.value = _analyzingUris.value + key
+        analysisJob = viewModelScope.launch {
+            val result = trackAnalyzer.analyze(track.contentUri)
+            _analyzingUris.value = _analyzingUris.value - key
+            if (pendingAnalysisKey == key) pendingAnalysisKey = null
+            if (result != null) {
+                val next = _trackAnalyses.value + (key to result)
+                _trackAnalyses.value = next
+                if (_playbackState.value.currentTrack?.contentUri == track.contentUri) {
+                    settingsStore.saveAnalysisCache(next)
+                }
+            }
+        }
+    }
+
+    // --- Playlist short-track filter ---
+
+    fun setPlaylistFilterEnabled(enabled: Boolean) {
+        val next = _playlistFilter.value.copy(enabled = enabled)
+        _playlistFilter.value = next
+        viewModelScope.launch { settingsStore.setPlaylistFilterEnabled(enabled) }
+    }
+
+    fun setPlaylistFilterSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(1, 3600)
+        val next = _playlistFilter.value.copy(minSeconds = clamped)
+        _playlistFilter.value = next
+        viewModelScope.launch { settingsStore.setPlaylistFilterSeconds(clamped) }
     }
 
     private fun updateTelemetryLoop() {
@@ -443,6 +621,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val next = cur.copy(playbackSpeed = 1.0f, pitchSemitones = 0.0f)
         applyDspParams(next)
         applyPlaybackParameters(next)
+    }
+
+    // --- FX rack controls (0% = effect off) ---
+
+    fun updateDrive(value: Float) {
+        val cur = _dspParams.value
+        applyDspParams(cur.copy(driveAmount = value.coerceIn(0f, 1f), isBypassed = false))
+    }
+
+    fun updateBitCrush(value: Float) {
+        val cur = _dspParams.value
+        applyDspParams(cur.copy(bitCrushAmount = value.coerceIn(0f, 1f), isBypassed = false))
+    }
+
+    fun updateTremoloDepth(value: Float) {
+        val cur = _dspParams.value
+        applyDspParams(cur.copy(tremoloDepth = value.coerceIn(0f, 1f), isBypassed = false))
+    }
+
+    fun updateTremoloRate(value: Float) {
+        val cur = _dspParams.value
+        applyDspParams(cur.copy(tremoloRateHz = value.coerceIn(0.5f, 14f), isBypassed = false))
+    }
+
+    fun updatePhaser(value: Float) {
+        val cur = _dspParams.value
+        applyDspParams(cur.copy(phaserAmount = value.coerceIn(0f, 1f), isBypassed = false))
+    }
+
+    fun updateFlanger(value: Float) {
+        val cur = _dspParams.value
+        applyDspParams(cur.copy(flangerAmount = value.coerceIn(0f, 1f), isBypassed = false))
+    }
+
+    fun updateChorus(value: Float) {
+        val cur = _dspParams.value
+        applyDspParams(cur.copy(chorusAmount = value.coerceIn(0f, 1f), isBypassed = false))
     }
 
     private fun applyPlaybackParameters(params: DspParams) {
@@ -671,7 +886,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playPlaylist(playlist: PlaylistWithTracks) {
-        val tracks = playlist.tracks.sortedBy { it.positionOrder }.map { it.toAudioTrack() }
+        var tracks = playlist.tracks.sortedBy { it.positionOrder }.map { it.toAudioTrack() }
+        val filter = _playlistFilter.value
+        if (filter.enabled) {
+            val minMs = filter.minSeconds * 1000L
+            tracks = tracks.filter { it.durationMs >= minMs }
+        }
         if (tracks.isNotEmpty()) {
             playTracks(tracks, 0)
         }

@@ -51,7 +51,15 @@ data class DspParams(
     val eqBandsDb: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
     val playbackSpeed: Float = 1.0f,      // 0.50f .. 2.00f
     val pitchSemitones: Float = 0.0f,     // -12.0f .. +12.0f
-    val linkPitchAndSpeed: Boolean = false
+    val linkPitchAndSpeed: Boolean = false,
+    // --- FX rack (0f = effect fully off) ---
+    val driveAmount: Float = 0f,          // 0.0f .. 1.0f warm saturation / distortion
+    val bitCrushAmount: Float = 0f,       // 0.0f .. 1.0f sample-rate + bit-depth crusher
+    val tremoloDepth: Float = 0f,         // 0.0f .. 1.0f amplitude modulation depth
+    val tremoloRateHz: Float = 5f,        // 0.5f .. 14f LFO rate
+    val phaserAmount: Float = 0f,         // 0.0f .. 1.0f sweeping all-pass notches
+    val flangerAmount: Float = 0f,        // 0.0f .. 1.0f modulated short delay + feedback
+    val chorusAmount: Float = 0f          // 0.0f .. 1.0f dual-tap pitch shimmer
 ) {
     val pitchRatio: Float
         get() = if (linkPitchAndSpeed) {
@@ -110,6 +118,27 @@ data class DspParams(
             )
         }
     }
+}
+
+/**
+ * A user-saved snapshot of the full DSP chain. Saved presets are stored outside the
+ * built-in monitor modes so they can be recalled (applied) at any time.
+ */
+data class UserPreset(
+    val id: String,
+    val name: String,
+    val params: DspParams,
+    val createdAt: Long = 0L
+)
+
+/** Result of offline tempo & musical-key analysis for a single track. */
+data class TrackAnalysis(
+    val bpm: Int,
+    val key: String,
+    val confidence: Float = 0f
+) {
+    val displayLabel: String
+        get() = "$bpm BPM • $key"
 }
 
 data class DspTelemetry(

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Pause
@@ -47,6 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import com.example.data.AudioTrack
+import com.example.dsp.LoopState
+import com.example.dsp.TrackAnalysis
+import com.example.ui.theme.AcousticCyan
 import com.example.ui.theme.ConsoleSurface
 import com.example.ui.theme.ElevatedModule
 import com.example.ui.theme.HairlineBorder
@@ -107,6 +113,8 @@ fun ActiveTrackTransportCard(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onBrowseLibrary: () -> Unit,
+    loopState: LoopState? = null,
+    analysis: TrackAnalysis? = null,
     modifier: Modifier = Modifier
 ) {
     val track = playbackState.currentTrack
@@ -147,12 +155,13 @@ fun ActiveTrackTransportCard(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = if (track != null) {
-                        "${track.artist} • ${track.album}"
+                        val base = "${track.artist} • ${track.album}"
+                        if (analysis != null) "$base • ${analysis.displayLabel}" else base
                     } else {
                         "Tap to pick music from Library"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    color = if (analysis != null) AcousticCyan else TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -161,27 +170,81 @@ fun ActiveTrackTransportCard(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        Slider(
-            value = progress,
-            onValueChange = { value ->
-                isScrubbing = true
-                scrubProgress = value
-            },
-            onValueChangeFinished = {
-                isScrubbing = false
-                onSeekTo((scrubProgress * duration).toLong())
-            },
-            enabled = track != null,
-            colors = SliderDefaults.colors(
-                thumbColor = StudioAmber,
-                activeTrackColor = StudioAmber,
-                inactiveTrackColor = ElevatedModule
-            ),
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(28.dp)
-                .testTag("transport_seek_bar")
-        )
+        ) {
+            if (loopState != null && duration > 1L) {
+                // Loop region + A/B/C/D tick overlay behind the scrubber.
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    fun xOf(ms: Long): Float =
+                        (ms.toFloat() / duration.toFloat()).coerceIn(0f, 1f) * w
+
+                    val pts = loopState.points
+                    pts.a?.let { a ->
+                        pts.b?.let { b ->
+                            if (b > a) {
+                                drawRect(
+                                    color = AcousticCyan.copy(alpha = 0.16f),
+                                    topLeft = Offset(xOf(a), 0f),
+                                    size = Size((xOf(b) - xOf(a)).coerceAtLeast(1f), h)
+                                )
+                            }
+                        }
+                    }
+                    pts.c?.let { c ->
+                        pts.d?.let { d ->
+                            if (d > c) {
+                                drawRect(
+                                    color = StudioAmber.copy(alpha = 0.16f),
+                                    topLeft = Offset(xOf(c), 0f),
+                                    size = Size((xOf(d) - xOf(c)).coerceAtLeast(1f), h)
+                                )
+                            }
+                        }
+                    }
+                    val ticks = listOfNotNull(
+                        pts.a?.let { it to AcousticCyan },
+                        pts.b?.let { it to AcousticCyan },
+                        pts.c?.let { it to StudioAmber },
+                        pts.d?.let { it to StudioAmber }
+                    )
+                    ticks.forEach { (ms, color) ->
+                        val x = xOf(ms)
+                        drawLine(
+                            color = color,
+                            start = Offset(x, 2f),
+                            end = Offset(x, h - 2f),
+                            strokeWidth = 2.5f
+                        )
+                    }
+                }
+            }
+            Slider(
+                value = progress,
+                onValueChange = { value ->
+                    isScrubbing = true
+                    scrubProgress = value
+                },
+                onValueChangeFinished = {
+                    isScrubbing = false
+                    onSeekTo((scrubProgress * duration).toLong())
+                },
+                enabled = track != null,
+                colors = SliderDefaults.colors(
+                    thumbColor = StudioAmber,
+                    activeTrackColor = StudioAmber,
+                    inactiveTrackColor = ElevatedModule
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .testTag("transport_seek_bar")
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),

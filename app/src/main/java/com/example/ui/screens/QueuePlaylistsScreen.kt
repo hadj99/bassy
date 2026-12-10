@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,6 +36,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,10 +56,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.PlaylistFilter
 import com.example.data.PlaylistWithTracks
 import com.example.ui.components.TrackArtworkThumb
+import java.util.Locale
 import com.example.ui.theme.AcousticCyan
 import com.example.ui.theme.ConsoleSurface
+import com.example.ui.theme.ElevatedModule
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.LimiterCoral
 import com.example.ui.theme.ModuleSurface
@@ -78,10 +86,14 @@ fun QueuePlaylistsScreen(
     onDeletePlaylist: (Long) -> Unit,
     onPlayPlaylist: (PlaylistWithTracks) -> Unit,
     onRemoveTrackFromPlaylist: (Long) -> Unit,
+    playlistFilter: PlaylistFilter = PlaylistFilter(),
+    onTogglePlaylistFilter: (Boolean) -> Unit = {},
+    onPlaylistFilterSeconds: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedSection by remember { mutableIntStateOf(0) } // 0 = Queue, 1 = Playlists
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showFilterDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -113,16 +125,40 @@ fun QueuePlaylistsScreen(
                     )
                 }
             } else if (selectedSection == 1) {
-                Button(
-                    onClick = { showCreateDialog = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = StudioAmber, contentColor = ObsidianBg),
-                    modifier = Modifier.testTag("new_playlist_button")
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("New", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IconButton(
+                        onClick = { showFilterDialog = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("playlist_filter_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Playlist cleanup options",
+                            tint = if (playlistFilter.enabled) AcousticCyan else TextSecondary
+                        )
+                    }
+                    Button(
+                        onClick = { showCreateDialog = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = StudioAmber, contentColor = ObsidianBg),
+                        modifier = Modifier.testTag("new_playlist_button")
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("New", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
+        }
+
+        if (selectedSection == 1 && playlistFilter.enabled) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Cleanup on: skipping tracks shorter than " +
+                    String.format(Locale.US, "%d:%02d", playlistFilter.minSeconds / 60, playlistFilter.minSeconds % 60),
+                style = MaterialTheme.typography.labelSmall,
+                color = AcousticCyan
+            )
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -302,6 +338,7 @@ fun QueuePlaylistsScreen(
                     items(playlists, key = { it.playlist.id }) { pw ->
                         PlaylistCard(
                             playlistWithTracks = pw,
+                            playlistFilter = playlistFilter,
                             onPlay = { onPlayPlaylist(pw) },
                             onDeletePlaylist = { onDeletePlaylist(pw.playlist.id) },
                             onRemoveTrack = onRemoveTrackFromPlaylist
@@ -310,6 +347,76 @@ fun QueuePlaylistsScreen(
                 }
             }
         }
+    }
+
+    if (showFilterDialog) {
+        AlertDialog(
+            onDismissRequest = { showFilterDialog = false },
+            containerColor = ConsoleSurface,
+            title = { Text("Playlist Cleanup", color = TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Optionally remove audio below a customizable length from playlists (short intros, voice notes, chimes).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Skip short tracks", color = TextPrimary, style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = playlistFilter.enabled,
+                            onCheckedChange = onTogglePlaylistFilter,
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = AcousticCyan,
+                                checkedThumbColor = ObsidianBg
+                            ),
+                            modifier = Modifier.testTag("playlist_filter_switch")
+                        )
+                    }
+                    if (playlistFilter.enabled) {
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Shorter than", color = TextSecondary, style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    text = String.format(
+                                        Locale.US,
+                                        "%d:%02d",
+                                        playlistFilter.minSeconds / 60,
+                                        playlistFilter.minSeconds % 60
+                                    ),
+                                    color = AcousticCyan,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                            Slider(
+                                value = playlistFilter.minSeconds.toFloat(),
+                                onValueChange = { onPlaylistFilterSeconds(it.toInt().coerceIn(1, 600)) },
+                                valueRange = 1f..600f,
+                                steps = 58,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = AcousticCyan,
+                                    activeTrackColor = AcousticCyan,
+                                    inactiveTrackColor = ElevatedModule
+                                ),
+                                modifier = Modifier.testTag("playlist_filter_seconds_slider")
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFilterDialog = false }) {
+                    Text("Done", color = StudioAmber)
+                }
+            }
+        )
     }
 
     if (showCreateDialog) {
@@ -349,11 +456,21 @@ fun QueuePlaylistsScreen(
 @Composable
 private fun PlaylistCard(
     playlistWithTracks: PlaylistWithTracks,
+    playlistFilter: PlaylistFilter,
     onPlay: () -> Unit,
     onDeletePlaylist: () -> Unit,
     onRemoveTrack: (Long) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
+
+    val allTracks = playlistWithTracks.tracks.sortedBy { it.positionOrder }
+    val visibleTracks = if (playlistFilter.enabled) {
+        val minMs = playlistFilter.minSeconds * 1000L
+        allTracks.filter { it.durationMs >= minMs }
+    } else {
+        allTracks
+    }
+    val hiddenCount = allTracks.size - visibleTracks.size
 
     Column(
         modifier = Modifier
@@ -375,20 +492,24 @@ private fun PlaylistCard(
                     color = TextPrimary
                 )
                 Text(
-                    text = "${playlistWithTracks.tracks.size} tracks",
+                    text = if (hiddenCount > 0) {
+                        "${visibleTracks.size} tracks • $hiddenCount short hidden"
+                    } else {
+                        "${visibleTracks.size} tracks"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = AcousticCyan
                 )
             }
             IconButton(
                 onClick = onPlay,
-                enabled = playlistWithTracks.tracks.isNotEmpty(),
+                enabled = visibleTracks.isNotEmpty(),
                 modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = "Play playlist",
-                    tint = if (playlistWithTracks.tracks.isNotEmpty()) StudioAmber else TextMuted
+                    tint = if (visibleTracks.isNotEmpty()) StudioAmber else TextMuted
                 )
             }
             IconButton(
@@ -403,10 +524,10 @@ private fun PlaylistCard(
             }
         }
 
-        if (expanded && playlistWithTracks.tracks.isNotEmpty()) {
+        if (expanded && visibleTracks.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                playlistWithTracks.tracks.sortedBy { it.positionOrder }.forEach { entry ->
+                visibleTracks.forEach { entry ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

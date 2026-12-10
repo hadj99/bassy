@@ -1,6 +1,6 @@
 {
   "name": "StudioRoom DSP",
-  "description": "Local music player with real-time studio reference monitor simulation, crossfeed, early reflections, look-ahead limiter, and live visualizers.",
+  "description": "Local music player with real-time studio reference monitor simulation, crossfeed, early reflections, look-ahead limiter, A/B/C/D loop cycling, BPM & key identification, user presets, playlist cleanup and an extended FX rack (drive, bit crusher, tremolo, phaser, flanger, chorus).",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

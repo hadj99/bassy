@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AudioTrack
 import com.example.dsp.DspTelemetry
+import com.example.dsp.TrackAnalysis
 import com.example.playback.OutputRouteInfo
 import com.example.ui.theme.AcousticCyan
 import com.example.ui.theme.ConsoleSurface
@@ -64,6 +65,7 @@ fun StatusTelemetryStrip(
     currentTrack: AudioTrack?,
     telemetry: DspTelemetry,
     outputRoute: OutputRouteInfo,
+    analysis: TrackAnalysis? = null,
     modifier: Modifier = Modifier
 ) {
     val formatText = if (currentTrack != null) {
@@ -75,7 +77,8 @@ fun StatusTelemetryStrip(
         val brText = if (currentTrack.bitrateKbps > 0 && currentTrack.formatLabel !in setOf("FLAC", "WAV")) {
             " • ${currentTrack.bitrateKbps}k"
         } else ""
-        "${currentTrack.formatLabel} • $srKhz$brText"
+        val keyBpm = if (analysis != null) " • ${analysis.displayLabel}" else ""
+        "${currentTrack.formatLabel} • $srKhz$brText$keyBpm"
     } else {
         "IDLE • 48.0 kHz"
     }

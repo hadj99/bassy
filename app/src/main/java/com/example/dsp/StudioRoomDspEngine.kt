@@ -2,11 +2,13 @@ package com.example.dsp
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.max
+import kotlin.math.sin
 
 /**
  * Real-time Studio Reference Monitor, 5-Band Graphic EQ & Acoustic Reverb DSP Engine.
@@ -16,12 +18,14 @@ import kotlin.math.max
  *  2. Boxy/boomy mid-bass taming bell (~195 Hz)
  *  3. 5-Band Studio Graphic EQ (60, 230, 910, 3.6k, 12k Hz) with flat-band bypass optimization
  *  4. Presence & vocal/transient forward clarity (2.85 kHz + 9.5 kHz air)
- *  5. Stereo Crossfeed with Inter-Aural Time Delay (~280 us) + Head-Shadowing LPF (~850 Hz)
- *  6. Frequency-aware Mid/Side Stereo Width (mono-solid sub-bass below 95 Hz)
- *  7. Sparse 6-tap Treated Near-Field Control Room Early Reflections (180 Hz - 4.6 kHz)
- *  8. Lightweight Schroeder 4-Comb + 2-Allpass Studio Reverb Tail (skipped at 0% for weak CPUs)
- *  9. Loudness-matched A/B compensation + Smooth de-click crossfade
- * 10. Transparent Look-Ahead Peak Limiter (-0.5 dBFS ceiling)
+ *  5. FX rack A: warm drive saturation + lo-fi bit/sample crusher
+ *  6. Stereo Crossfeed with Inter-Aural Time Delay (~280 us) + Head-Shadowing LPF (~850 Hz)
+ *  7. Frequency-aware Mid/Side Stereo Width (mono-solid sub-bass below 95 Hz)
+ *  8. FX rack B: phaser → flanger → chorus → tremolo (each skipped at 0%)
+ *  9. Sparse 6-tap Treated Near-Field Control Room Early Reflections (180 Hz - 4.6 kHz)
+ * 10. Lightweight Schroeder 4-Comb + 2-Allpass Studio Reverb Tail (skipped at 0% for weak CPUs)
+ * 11. Loudness-matched A/B compensation + Smooth de-click crossfade
+ * 12. Transparent Look-Ahead Peak Limiter (-0.5 dBFS ceiling)
  *
  * Zero heap allocations inside processBlock().
  */
@@ -29,6 +33,9 @@ class StudioRoomDspEngine(
     private val telemetry: DspTelemetryCollector
 ) {
     private var sampleRate = 48000f
+
+    private val TWO_PI = (2.0 * PI).toFloat()
+    private val halfPi = (0.5 * PI).toFloat()
 
     @Volatile
     private var targetParams = DspParams()
@@ -104,6 +111,44 @@ class StudioRoomDspEngine(
     private val reverbHpfL = BiquadFilter()
     private val reverbHpfR = BiquadFilter()
 
+    // --- FX rack: drive, bit crusher, tremolo, phaser, flanger, chorus ---
+
+    // Soft-clip drive (pre-gain + cubic saturator, both channels share the curve)
+    private var activeDrive = 0f
+    private var activeBitCrush = 0f
+    private var activeTremDepth = 0f
+    private var activeTremRateHz = 5f
+    private var activePhaser = 0f
+    private var activeFlanger = 0f
+    private var activeChorus = 0f
+
+    private var tremPhase = 0f
+    private var phaserPhase = 0f
+    private var flangerPhase = 0f
+    private var chorusPhase = 0f
+
+    // Bit crusher state
+    private var crushHoldCounter = 0
+    private var crushHeldL = 0f
+    private var crushHeldR = 0f
+
+    // Phaser: 4 first-order all-pass sections per channel, coefficients refreshed in blocks
+    private val phaserApL = Array(4) { BiquadFilter() }
+    private val phaserApR = Array(4) { BiquadFilter() }
+    private var phaserBlockCounter = 0
+    private var phaserDryL = 0f
+    private var phaserDryR = 0f
+
+    // Flanger: modulated delay line with feedback
+    private val flangerBufL = FloatArray(1024)
+    private val flangerBufR = FloatArray(1024)
+    private var flangerWriteIdx = 0
+
+    // Chorus: two modulated taps per channel
+    private val chorusBufL = FloatArray(1024)
+    private val chorusBufR = FloatArray(1024)
+    private var chorusWriteIdx = 0
+
     // Transparent look-ahead peak limiter (~2.2 ms look-ahead)
     private val limMaxBuffer = 256
     private val limDelayL = FloatArray(limMaxBuffer)
@@ -154,6 +199,9 @@ class StudioRoomDspEngine(
 
         limLookAheadSamples = (0.0022f * sampleRate).roundToInt().coerceIn(16, limMaxBuffer - 2)
         limReleaseCoeff = exp(-1.0 / (0.065 * sampleRate)).toFloat()
+
+        // Prime the phaser all-pass network for the new sample rate
+        refreshPhaserCoefficients(300f)
 
         hpfL.setHighPass(sampleRate, 28f, 0.707f)
         hpfR.setHighPass(sampleRate, 28f, 0.707f)
@@ -224,7 +272,30 @@ class StudioRoomDspEngine(
         limDelayR.fill(0f)
         limPeakRing.fill(0f)
         limGain = 1f
+
+        crushHoldCounter = 0
+        crushHeldL = 0f
+        crushHeldR = 0f
+        tremPhase = 0f
+        phaserPhase = 0f
+        flangerPhase = 0f
+        chorusPhase = 0f
+        phaserBlockCounter = 0
+        flangerBufL.fill(0f)
+        flangerBufR.fill(0f)
+        chorusBufL.fill(0f)
+        chorusBufR.fill(0f)
         telemetry.reset()
+    }
+
+    private fun refreshPhaserCoefficients(centerHz: Float) {
+        val fc = centerHz.coerceIn(80f, sampleRate * 0.4f)
+        for (i in 0 until 4) {
+            // Slight per-section spread widens the notch spacing.
+            val sectionHz = (fc * (1.0 + i * 0.42)).coerceIn(80f, sampleRate * 0.4f)
+            phaserApL[i].setFirstOrderAllPass(sampleRate, sectionHz)
+            phaserApR[i].setFirstOrderAllPass(sampleRate, sectionHz)
+        }
     }
 
     private fun applyFilterCoefficients(p: DspParams) {
@@ -270,11 +341,49 @@ class StudioRoomDspEngine(
         // Reverb decay maps 0..1 -> feedback 0.45 .. 0.84 (never unstable)
         combFeedback = 0.45f + p.reverbDecay.coerceIn(0f, 1f) * 0.39f
 
-        // Loudness-matched A/B compensation across EQ, crossfeed, room, and reverb
+        // Loudness-matched A/B compensation across EQ, crossfeed, room, reverb and drive
         val eqEnergyCompDb = -(p.subBassDb * 0.14f + p.presenceDb * 0.16f + midBassCutDb * 0.12f + eqAvgDb * 0.38f)
         val spaceCompDb = (p.crossfeedAmount * 0.55f) - (p.roomSpace * 0.35f) - (p.reverbAmount * 0.45f)
-        val totalCompDb = (eqEnergyCompDb + spaceCompDb).coerceIn(-5f, 4f)
+        val driveCompDb = -p.driveAmount.coerceIn(0f, 1f) * 6f
+        val totalCompDb = (eqEnergyCompDb + spaceCompDb + driveCompDb).coerceIn(-9f, 4f)
         makeupGainLinear = 10.0.pow(totalCompDb / 20.0).toFloat()
+    }
+
+    /** Cubic soft clipper: transparent below -3 dBFS, gracefully saturating above it. */
+    private fun softClip(x: Float): Float {
+        return if (x <= -1.5f) {
+            -1f
+        } else if (x >= 1.5f) {
+            1f
+        } else if (x <= -0.5f || x >= 0.5f) {
+            // Smooth knee region mapping ±0.5 .. ±1.5 into ±0.667 .. ±1
+            val a = if (x >= 0f) x - 0.5f else -x - 0.5f
+            val shaped = 0.6667f + 0.3333f * (1f - (1f - a) * (1f - a))
+            if (x >= 0f) shaped else -shaped
+        } else {
+            x * 1.3333f
+        }
+    }
+
+    /** One chorus voice: linear-interpolated read of a modulated delay tap. */
+    private fun chorusTap(
+        buffer: FloatArray,
+        writeIdx: Int,
+        mask: Int,
+        phase: Float,
+        baseDelaySec: Float,
+        depthDelaySec: Float
+    ): Float {
+        val bufSize = mask + 1
+        var delay = baseDelaySec * sampleRate + depthDelaySec * sampleRate * sin(phase)
+        if (delay < 1f) delay = 1f
+        var readPos = writeIdx - delay
+        while (readPos < 0f) readPos += bufSize
+        while (readPos >= bufSize) readPos -= bufSize
+        val i0 = readPos.toInt()
+        val i1 = (i0 + 1) and mask
+        val frac = readPos - i0
+        return buffer[i0] * (1f - frac) + buffer[i1] * frac
     }
 
     /**
@@ -292,6 +401,13 @@ class StudioRoomDspEngine(
         val targetRoom = p.roomSpace.coerceIn(0f, 1f)
         val targetReverb = p.reverbAmount.coerceIn(0f, 1f)
         val targetWidth = p.stereoWidth.coerceIn(0.5f, 1.6f)
+        val targetDrive = p.driveAmount.coerceIn(0f, 1f)
+        val targetCrush = p.bitCrushAmount.coerceIn(0f, 1f)
+        val targetTremDepth = p.tremoloDepth.coerceIn(0f, 1f)
+        val targetTremRate = p.tremoloRateHz.coerceIn(0.5f, 14f)
+        val targetPhaser = p.phaserAmount.coerceIn(0f, 1f)
+        val targetFlanger = p.flangerAmount.coerceIn(0f, 1f)
+        val targetChorus = p.chorusAmount.coerceIn(0f, 1f)
         val slew = 0.0018f
 
         val crossMask = crossDelaySize - 1
@@ -313,6 +429,13 @@ class StudioRoomDspEngine(
             activeRoomAmount += (targetRoom - activeRoomAmount) * slew
             activeReverbAmount += (targetReverb - activeReverbAmount) * slew
             activeStereoWidth += (targetWidth - activeStereoWidth) * slew
+            activeDrive += (targetDrive - activeDrive) * slew
+            activeBitCrush += (targetCrush - activeBitCrush) * slew
+            activeTremDepth += (targetTremDepth - activeTremDepth) * slew
+            activeTremRateHz += (targetTremRate - activeTremRateHz) * slew
+            activePhaser += (targetPhaser - activePhaser) * slew
+            activeFlanger += (targetFlanger - activeFlanger) * slew
+            activeChorus += (targetChorus - activeChorus) * slew
 
             val runDsp = activeBypassMix > 0.001f
 
@@ -339,6 +462,26 @@ class StudioRoomDspEngine(
                 l = airShelfL.process(l)
                 r = airShelfR.process(r)
 
+                // 2b. FX rack: warm drive saturation + lo-fi bit/sample crusher
+                if (activeDrive > 0.003f) {
+                    val preGain = 1f + activeDrive * activeDrive * 18f
+                    l = softClip(l * preGain)
+                    r = softClip(r * preGain)
+                }
+                if (activeBitCrush > 0.003f) {
+                    val interval = 1 + (activeBitCrush * 20f).toInt()
+                    val bits = (16 - activeBitCrush * 11f).roundToInt().coerceIn(4, 16)
+                    val levels = (1 shl (bits - 1)).toFloat()
+                    crushHoldCounter++
+                    if (crushHoldCounter >= interval) {
+                        crushHoldCounter = 0
+                        crushHeldL = (kotlin.math.round(l * levels)) / levels
+                        crushHeldR = (kotlin.math.round(r * levels)) / levels
+                    }
+                    l = crushHeldL
+                    r = crushHeldR
+                }
+
                 // 3. Stereo Crossfeed (ITD + Acoustic Head Shadowing LPF)
                 crossBufL[crossWriteIdx] = l
                 crossBufR[crossWriteIdx] = r
@@ -363,6 +506,72 @@ class StudioRoomDspEngine(
                 val scaledSide = sideLow * 0.65f + sideHigh * activeStereoWidth
                 var outStageL = mid + scaledSide
                 var outStageR = mid - scaledSide
+
+                // 4b. FX rack: phaser → flanger → chorus → tremolo (all skippable at 0%)
+                if (activePhaser > 0.003f) {
+                    val dryL = outStageL
+                    val dryR = outStageR
+                    if (phaserBlockCounter <= 0) {
+                        val lfo = 0.5f + 0.5f * sin(phaserPhase)
+                        refreshPhaserCoefficients(300f * 8.0f.pow(lfo))
+                        phaserBlockCounter = 63
+                    }
+                    phaserBlockCounter--
+                    var apL = dryL
+                    var apR = dryR
+                    for (s in 0 until 4) {
+                        apL = phaserApL[s].process(apL)
+                        apR = phaserApR[s].process(apR)
+                    }
+                    outStageL = dryL * (1f - activePhaser) + (dryL - apL) * activePhaser
+                    outStageR = dryR * (1f - activePhaser) + (dryR - apR) * activePhaser
+                    phaserPhase += TWO_PI * 0.35f / sampleRate
+                    if (phaserPhase >= TWO_PI) phaserPhase -= TWO_PI
+                }
+
+                if (activeFlanger > 0.003f) {
+                    val baseDelay = 0.0030f * sampleRate
+                    val depthDelay = 0.0022f * sampleRate * activeFlanger
+                    val mod = baseDelay + depthDelay * sin(flangerPhase)
+                    var readPos = flangerWriteIdx - mod
+                    while (readPos < 0f) readPos += 1024f
+                    while (readPos >= 1024f) readPos -= 1024f
+                    val i0 = readPos.toInt()
+                    val i1 = (i0 + 1) and 1023
+                    val frac = readPos - i0
+                    val dL = flangerBufL[i0] * (1f - frac) + flangerBufL[i1] * frac
+                    val dR = flangerBufR[i0] * (1f - frac) + flangerBufR[i1] * frac
+                    val feedback = 0.35f * activeFlanger
+                    flangerBufL[flangerWriteIdx] = outStageL + dL * feedback
+                    flangerBufR[flangerWriteIdx] = outStageR + dR * feedback
+                    flangerWriteIdx = (flangerWriteIdx + 1) and 1023
+                    outStageL = outStageL * (1f - activeFlanger) + dL * activeFlanger
+                    outStageR = outStageR * (1f - activeFlanger) + dR * activeFlanger
+                    flangerPhase += TWO_PI * 0.25f / sampleRate
+                    if (flangerPhase >= TWO_PI) flangerPhase -= TWO_PI
+                }
+
+                if (activeChorus > 0.003f) {
+                    val mask = 4095
+                    val wetL = chorusTap(chorusBufL, chorusWriteIdx, mask, chorusPhase, 0.0125f, 0.0035f)
+                    val wetR = chorusTap(chorusBufR, chorusWriteIdx, mask, chorusPhase + halfPi, 0.0195f, 0.0045f)
+                    chorusBufL[chorusWriteIdx] = outStageL
+                    chorusBufR[chorusWriteIdx] = outStageR
+                    chorusWriteIdx = (chorusWriteIdx + 1) and mask
+                    val mix = activeChorus * 0.9f
+                    outStageL = outStageL * (1f - mix) + wetL * mix
+                    outStageR = outStageR * (1f - mix) + wetR * mix
+                    chorusPhase += TWO_PI * 0.55f / sampleRate
+                    if (chorusPhase >= TWO_PI) chorusPhase -= TWO_PI
+                }
+
+                if (activeTremDepth > 0.003f) {
+                    val gain = 1f - activeTremDepth * 0.5f * (1f - cos(tremPhase))
+                    outStageL *= gain
+                    outStageR *= gain
+                    tremPhase += TWO_PI * activeTremRateHz / sampleRate
+                    if (tremPhase >= TWO_PI) tremPhase -= TWO_PI
+                }
 
                 // 5. Studio Near-Field Room Early Reflections (skipped if < 0.5%)
                 if (activeRoomAmount > 0.005f) {

@@ -97,6 +97,20 @@ private fun StudioRoomMainHost(
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val outputRoute by viewModel.outputRoute.collectAsStateWithLifecycle()
 
+    val loopState by viewModel.loopState.collectAsStateWithLifecycle()
+    val userPresets by viewModel.userPresets.collectAsStateWithLifecycle()
+    val trackAnalyses by viewModel.trackAnalyses.collectAsStateWithLifecycle()
+    val analyzingUris by viewModel.analyzingUris.collectAsStateWithLifecycle()
+    val playlistFilter by viewModel.playlistFilter.collectAsStateWithLifecycle()
+
+    val analysisLookup: (com.example.data.AudioTrack) -> com.example.dsp.TrackAnalysis? = { track ->
+        trackAnalyses[track.contentUri.toString()]
+    }
+    val analyzingLookup: (com.example.data.AudioTrack) -> Boolean = { track ->
+        track.contentUri.toString() in analyzingUris
+    }
+    val currentAnalysis = playbackState.currentTrack?.let { analysisLookup(it) }
+
     val tracks by viewModel.filteredTracks.collectAsStateWithLifecycle()
     val folderGroups by viewModel.folderGroups.collectAsStateWithLifecycle()
     val albumGroups by viewModel.albumGroups.collectAsStateWithLifecycle()
@@ -310,6 +324,23 @@ private fun StudioRoomMainHost(
                                 onPitchChange = viewModel::updatePitchSemitones,
                                 onToggleLinkPitchSpeed = viewModel::toggleLinkPitchAndSpeed,
                                 onResetSpeedPitch = viewModel::resetSpeedAndPitch,
+                                onDriveChange = viewModel::updateDrive,
+                                onBitCrushChange = viewModel::updateBitCrush,
+                                onTremoloDepthChange = viewModel::updateTremoloDepth,
+                                onTremoloRateChange = viewModel::updateTremoloRate,
+                                onPhaserChange = viewModel::updatePhaser,
+                                onFlangerChange = viewModel::updateFlanger,
+                                onChorusChange = viewModel::updateChorus,
+                                loopState = loopState,
+                                onSetLoopPoint = viewModel::setLoopPoint,
+                                onClearLoopPoint = viewModel::clearLoopPoint,
+                                onClearAllLoops = viewModel::clearAllLoops,
+                                onToggleLoopCycling = viewModel::toggleLoopCycling,
+                                userPresets = userPresets,
+                                onSavePreset = viewModel::saveUserPreset,
+                                onApplyPreset = viewModel::applyUserPreset,
+                                onDeletePreset = viewModel::deleteUserPreset,
+                                currentAnalysis = currentAnalysis,
                                 onTogglePlayPause = viewModel::togglePlayPause,
                                 onSeekTo = viewModel::seekTo,
                                 onNext = viewModel::seekNext,
@@ -350,7 +381,9 @@ private fun StudioRoomMainHost(
                                 onPlayNext = viewModel::playNext,
                                 onAddToQueue = viewModel::addToQueue,
                                 onAddTrackToPlaylist = viewModel::addTrackToPlaylist,
-                                onCreatePlaylistAndAdd = viewModel::createPlaylistAndAddTrack
+                                onCreatePlaylistAndAdd = viewModel::createPlaylistAndAddTrack,
+                                analysisOf = analysisLookup,
+                                isAnalyzingTrack = analyzingLookup
                             )
                         }
 
@@ -365,7 +398,10 @@ private fun StudioRoomMainHost(
                                 onCreatePlaylist = viewModel::createPlaylist,
                                 onDeletePlaylist = viewModel::deletePlaylist,
                                 onPlayPlaylist = viewModel::playPlaylist,
-                                onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist
+                                onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist,
+                                playlistFilter = playlistFilter,
+                                onTogglePlaylistFilter = viewModel::setPlaylistFilterEnabled,
+                                onPlaylistFilterSeconds = viewModel::setPlaylistFilterSeconds
                             )
                         }
                     }

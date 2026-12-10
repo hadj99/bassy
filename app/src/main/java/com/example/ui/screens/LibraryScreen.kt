@@ -69,6 +69,7 @@ import com.example.data.AudioArtistGroup
 import com.example.data.AudioFolderGroup
 import com.example.data.AudioTrack
 import com.example.data.PlaylistWithTracks
+import com.example.dsp.TrackAnalysis
 import com.example.ui.components.TrackArtworkThumb
 import com.example.ui.components.formatDurationMs
 import com.example.ui.theme.AcousticCyan
@@ -113,6 +114,8 @@ fun LibraryScreen(
     onAddToQueue: (AudioTrack) -> Unit,
     onAddTrackToPlaylist: (Long, AudioTrack) -> Unit,
     onCreatePlaylistAndAdd: (String, AudioTrack) -> Unit,
+    analysisOf: (AudioTrack) -> TrackAnalysis? = { null },
+    isAnalyzingTrack: (AudioTrack) -> Boolean = { false },
     modifier: Modifier = Modifier
 ) {
     var trackForPlaylistDialog by remember { mutableStateOf<AudioTrack?>(null) }
@@ -290,7 +293,9 @@ fun LibraryScreen(
                     onPlayIndex = { idx -> onPlayTracks(groupTracks, idx) },
                     onPlayNext = onPlayNext,
                     onAddToQueue = onAddToQueue,
-                    onAddToPlaylist = { trackForPlaylistDialog = it }
+                    onAddToPlaylist = { trackForPlaylistDialog = it },
+                    analysisOf = analysisOf,
+                    isAnalyzingTrack = isAnalyzingTrack
                 )
             }
 
@@ -309,7 +314,9 @@ fun LibraryScreen(
                     onPlayIndex = { idx -> onPlayTracks(groupTracks, idx) },
                     onPlayNext = onPlayNext,
                     onAddToQueue = onAddToQueue,
-                    onAddToPlaylist = { trackForPlaylistDialog = it }
+                    onAddToPlaylist = { trackForPlaylistDialog = it },
+                    analysisOf = analysisOf,
+                    isAnalyzingTrack = isAnalyzingTrack
                 )
             }
 
@@ -328,7 +335,9 @@ fun LibraryScreen(
                     onPlayIndex = { idx -> onPlayTracks(groupTracks, idx) },
                     onPlayNext = onPlayNext,
                     onAddToQueue = onAddToQueue,
-                    onAddToPlaylist = { trackForPlaylistDialog = it }
+                    onAddToPlaylist = { trackForPlaylistDialog = it },
+                    analysisOf = analysisOf,
+                    isAnalyzingTrack = isAnalyzingTrack
                 )
             }
 
@@ -346,7 +355,9 @@ fun LibraryScreen(
                         onPlayIndex = { idx -> onPlayTracks(tracks, idx) },
                         onPlayNext = onPlayNext,
                         onAddToQueue = onAddToQueue,
-                        onAddToPlaylist = { trackForPlaylistDialog = it }
+                        onAddToPlaylist = { trackForPlaylistDialog = it },
+                        analysisOf = analysisOf,
+                        isAnalyzingTrack = isAnalyzingTrack
                     )
                 }
             }
@@ -443,7 +454,9 @@ private fun TrackLazyList(
     onPlayIndex: (Int) -> Unit,
     onPlayNext: (AudioTrack) -> Unit,
     onAddToQueue: (AudioTrack) -> Unit,
-    onAddToPlaylist: (AudioTrack) -> Unit
+    onAddToPlaylist: (AudioTrack) -> Unit,
+    analysisOf: (AudioTrack) -> TrackAnalysis?,
+    isAnalyzingTrack: (AudioTrack) -> Boolean
 ) {
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -454,6 +467,8 @@ private fun TrackLazyList(
             TrackListRow(
                 track = track,
                 isActive = isActive,
+                analysis = analysisOf(track),
+                isAnalyzing = isAnalyzingTrack(track),
                 onClick = { onPlayIndex(index) },
                 onPlayNext = { onPlayNext(track) },
                 onAddToQueue = { onAddToQueue(track) },
@@ -467,6 +482,8 @@ private fun TrackLazyList(
 private fun TrackListRow(
     track: AudioTrack,
     isActive: Boolean,
+    analysis: TrackAnalysis?,
+    isAnalyzing: Boolean,
     onClick: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
@@ -506,6 +523,16 @@ private fun TrackListRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (analysis != null || isAnalyzing) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = analysis?.displayLabel ?: "ANALYZING BPM & KEY…",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (analysis != null) AcousticCyan else TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         Spacer(modifier = Modifier.width(8.dp))
         Column(horizontalAlignment = Alignment.End) {

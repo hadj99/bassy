@@ -6,6 +6,7 @@ import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tan
 
 /**
  * Lightweight Direct-Form II Transposed biquad filter with zero runtime allocations
@@ -61,6 +62,18 @@ class BiquadFilter {
         b2 = ((1.0 - cosW0) * 0.5 / a0).toFloat()
         a1 = (-2.0 * cosW0 / a0).toFloat()
         a2 = ((1.0 - alpha) / a0).toFloat()
+    }
+
+    /** First-order all-pass used by the phaser FX: unity magnitude, -90 deg phase at [freqHz]. */
+    fun setFirstOrderAllPass(sampleRate: Float, freqHz: Float) {
+        val clampedFreq = freqHz.coerceIn(20f, sampleRate * 0.45f)
+        val t = tan(PI * clampedFreq / sampleRate)
+        val a = ((1.0 - t) / (1.0 + t)).toFloat()
+        b0 = a
+        b1 = 1f
+        b2 = 0f
+        a1 = a
+        a2 = 0f
     }
 
     fun setPeakingEq(sampleRate: Float, freqHz: Float, gainDb: Float, q: Float) {

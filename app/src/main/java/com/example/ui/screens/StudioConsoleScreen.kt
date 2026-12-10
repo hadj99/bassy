@@ -15,17 +15,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -33,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,17 +54,22 @@ import com.example.R
 import com.example.dsp.DspParams
 import com.example.dsp.DspTelemetry
 import com.example.dsp.EqBandConfig
+import com.example.dsp.LoopState
 import com.example.dsp.StudioPreset
+import com.example.dsp.TrackAnalysis
+import com.example.dsp.UserPreset
 import com.example.playback.OutputRouteInfo
 import com.example.ui.components.ActiveTrackTransportCard
 import com.example.ui.components.SpectrumAnalyzerCard
 import com.example.ui.components.StatusTelemetryStrip
 import com.example.ui.components.VectorscopePhaseCard
+import com.example.ui.components.formatDurationMs
 import com.example.ui.theme.AcousticCyan
 import com.example.ui.theme.AcousticCyanDim
 import com.example.ui.theme.ConsoleSurface
 import com.example.ui.theme.ElevatedModule
 import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.LimiterCoral
 import com.example.ui.theme.ModuleSurface
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.SignalEmerald
@@ -91,6 +103,23 @@ fun StudioConsoleScreen(
     onPitchChange: (Float) -> Unit,
     onToggleLinkPitchSpeed: () -> Unit,
     onResetSpeedPitch: () -> Unit,
+    onDriveChange: (Float) -> Unit,
+    onBitCrushChange: (Float) -> Unit,
+    onTremoloDepthChange: (Float) -> Unit,
+    onTremoloRateChange: (Float) -> Unit,
+    onPhaserChange: (Float) -> Unit,
+    onFlangerChange: (Float) -> Unit,
+    onChorusChange: (Float) -> Unit,
+    loopState: LoopState,
+    onSetLoopPoint: (Char) -> Unit,
+    onClearLoopPoint: (Char) -> Unit,
+    onClearAllLoops: () -> Unit,
+    onToggleLoopCycling: () -> Unit,
+    userPresets: List<UserPreset>,
+    onSavePreset: (String) -> Unit,
+    onApplyPreset: (UserPreset) -> Unit,
+    onDeletePreset: (String) -> Unit,
+    currentAnalysis: TrackAnalysis?,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onNext: () -> Unit,
@@ -100,7 +129,7 @@ fun StudioConsoleScreen(
     onOpenLibrary: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedRackTab by remember { mutableIntStateOf(0) } // 0=Room&DSP, 1=EQ, 2=Speed&Pitch
+    var selectedRackTab by remember { mutableIntStateOf(0) } // 0=Room, 1=EQ, 2=Speed, 3=FX, 4=Loops
 
     BoxWithConstraints(
         modifier = modifier
@@ -123,7 +152,8 @@ fun StudioConsoleScreen(
                 StatusTelemetryStrip(
                     currentTrack = playbackState.currentTrack,
                     telemetry = telemetry,
-                    outputRoute = outputRoute
+                    outputRoute = outputRoute,
+                    analysis = currentAnalysis
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
@@ -146,6 +176,8 @@ fun StudioConsoleScreen(
                         )
                         ActiveTrackTransportCard(
                             playbackState = playbackState,
+                            loopState = loopState,
+                            analysis = currentAnalysis,
                             onTogglePlayPause = onTogglePlayPause,
                             onSeekTo = onSeekTo,
                             onNext = onNext,
@@ -164,16 +196,24 @@ fun StudioConsoleScreen(
                         PresetSelectorSection(
                             selectedPreset = dspParams.preset,
                             isBypassed = dspParams.isBypassed,
-                            onSelectPreset = onSelectPreset
+                            onSelectPreset = onSelectPreset,
+                            userPresets = userPresets,
+                            onSavePreset = onSavePreset,
+                            onApplyPreset = onApplyPreset,
+                            onDeletePreset = onDeletePreset
                         )
                         ConsoleRackTabs(
                             selectedTab = selectedRackTab,
                             dspParams = dspParams,
+                            loopState = loopState,
                             onSelectTab = { selectedRackTab = it }
                         )
                         ActiveRackModule(
                             selectedTab = selectedRackTab,
                             dspParams = dspParams,
+                            loopState = loopState,
+                            currentPositionMs = playbackState.currentPositionMs,
+                            durationMs = playbackState.durationMs,
                             onCrossfeedChange = onCrossfeedChange,
                             onRoomSpaceChange = onRoomSpaceChange,
                             onReverbAmountChange = onReverbAmountChange,
@@ -186,7 +226,18 @@ fun StudioConsoleScreen(
                             onSpeedChange = onSpeedChange,
                             onPitchChange = onPitchChange,
                             onToggleLinkPitchSpeed = onToggleLinkPitchSpeed,
-                            onResetSpeedPitch = onResetSpeedPitch
+                            onResetSpeedPitch = onResetSpeedPitch,
+                            onDriveChange = onDriveChange,
+                            onBitCrushChange = onBitCrushChange,
+                            onTremoloDepthChange = onTremoloDepthChange,
+                            onTremoloRateChange = onTremoloRateChange,
+                            onPhaserChange = onPhaserChange,
+                            onFlangerChange = onFlangerChange,
+                            onChorusChange = onChorusChange,
+                            onSetLoopPoint = onSetLoopPoint,
+                            onClearLoopPoint = onClearLoopPoint,
+                            onClearAllLoops = onClearAllLoops,
+                            onToggleLoopCycling = onToggleLoopCycling
                         )
                     }
                 }
@@ -206,10 +257,13 @@ fun StudioConsoleScreen(
                 StatusTelemetryStrip(
                     currentTrack = playbackState.currentTrack,
                     telemetry = telemetry,
-                    outputRoute = outputRoute
+                    outputRoute = outputRoute,
+                    analysis = currentAnalysis
                 )
                 ActiveTrackTransportCard(
                     playbackState = playbackState,
+                    loopState = loopState,
+                    analysis = currentAnalysis,
                     onTogglePlayPause = onTogglePlayPause,
                     onSeekTo = onSeekTo,
                     onNext = onNext,
@@ -229,16 +283,24 @@ fun StudioConsoleScreen(
                 PresetSelectorSection(
                     selectedPreset = dspParams.preset,
                     isBypassed = dspParams.isBypassed,
-                    onSelectPreset = onSelectPreset
+                    onSelectPreset = onSelectPreset,
+                    userPresets = userPresets,
+                    onSavePreset = onSavePreset,
+                    onApplyPreset = onApplyPreset,
+                    onDeletePreset = onDeletePreset
                 )
                 ConsoleRackTabs(
                     selectedTab = selectedRackTab,
                     dspParams = dspParams,
+                    loopState = loopState,
                     onSelectTab = { selectedRackTab = it }
                 )
                 ActiveRackModule(
                     selectedTab = selectedRackTab,
                     dspParams = dspParams,
+                    loopState = loopState,
+                    currentPositionMs = playbackState.currentPositionMs,
+                    durationMs = playbackState.durationMs,
                     onCrossfeedChange = onCrossfeedChange,
                     onRoomSpaceChange = onRoomSpaceChange,
                     onReverbAmountChange = onReverbAmountChange,
@@ -251,7 +313,18 @@ fun StudioConsoleScreen(
                     onSpeedChange = onSpeedChange,
                     onPitchChange = onPitchChange,
                     onToggleLinkPitchSpeed = onToggleLinkPitchSpeed,
-                    onResetSpeedPitch = onResetSpeedPitch
+                    onResetSpeedPitch = onResetSpeedPitch,
+                    onDriveChange = onDriveChange,
+                    onBitCrushChange = onBitCrushChange,
+                    onTremoloDepthChange = onTremoloDepthChange,
+                    onTremoloRateChange = onTremoloRateChange,
+                    onPhaserChange = onPhaserChange,
+                    onFlangerChange = onFlangerChange,
+                    onChorusChange = onChorusChange,
+                    onSetLoopPoint = onSetLoopPoint,
+                    onClearLoopPoint = onClearLoopPoint,
+                    onClearAllLoops = onClearAllLoops,
+                    onToggleLoopCycling = onToggleLoopCycling
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -263,17 +336,26 @@ fun StudioConsoleScreen(
 private fun ConsoleRackTabs(
     selectedTab: Int,
     dspParams: DspParams,
+    loopState: LoopState,
     onSelectTab: (Int) -> Unit
 ) {
     val eqModified = dspParams.eqBandsDb.any { abs(it) >= 0.1f }
     val speedPitchModified = abs(dspParams.playbackSpeed - 1f) >= 0.01f ||
         abs(dspParams.pitchSemitones) >= 0.1f ||
         dspParams.linkPitchAndSpeed
+    val fxModified = dspParams.driveAmount >= 0.01f ||
+        dspParams.bitCrushAmount >= 0.01f ||
+        dspParams.tremoloDepth >= 0.01f ||
+        dspParams.phaserAmount >= 0.01f ||
+        dspParams.flangerAmount >= 0.01f ||
+        dspParams.chorusAmount >= 0.01f
 
     val tabs = listOf(
-        Triple("ROOM & REVERB", false, 0),
-        Triple("5-BAND EQ", eqModified, 1),
-        Triple("SPEED & PITCH", speedPitchModified, 2)
+        Triple("ROOM", false, 0),
+        Triple("EQ", eqModified, 1),
+        Triple("SPEED", speedPitchModified, 2),
+        Triple("FX", fxModified, 3),
+        Triple("LOOPS", loopState.points.anyValid, 4)
     )
 
     Row(
@@ -308,7 +390,13 @@ private fun ConsoleRackTabs(
                         modifier = Modifier
                             .size(6.dp)
                             .clip(CircleShape)
-                            .background(if (idx == 2 && dspParams.linkPitchAndSpeed) AcousticCyan else SignalEmerald)
+                            .background(
+                                when {
+                                    idx == 2 && dspParams.linkPitchAndSpeed -> AcousticCyan
+                                    idx == 4 && loopState.cycling -> StudioAmber
+                                    else -> SignalEmerald
+                                }
+                            )
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                 }
@@ -328,6 +416,9 @@ private fun ConsoleRackTabs(
 private fun ActiveRackModule(
     selectedTab: Int,
     dspParams: DspParams,
+    loopState: LoopState,
+    currentPositionMs: Long,
+    durationMs: Long,
     onCrossfeedChange: (Float) -> Unit,
     onRoomSpaceChange: (Float) -> Unit,
     onReverbAmountChange: (Float) -> Unit,
@@ -340,7 +431,18 @@ private fun ActiveRackModule(
     onSpeedChange: (Float) -> Unit,
     onPitchChange: (Float) -> Unit,
     onToggleLinkPitchSpeed: () -> Unit,
-    onResetSpeedPitch: () -> Unit
+    onResetSpeedPitch: () -> Unit,
+    onDriveChange: (Float) -> Unit,
+    onBitCrushChange: (Float) -> Unit,
+    onTremoloDepthChange: (Float) -> Unit,
+    onTremoloRateChange: (Float) -> Unit,
+    onPhaserChange: (Float) -> Unit,
+    onFlangerChange: (Float) -> Unit,
+    onChorusChange: (Float) -> Unit,
+    onSetLoopPoint: (Char) -> Unit,
+    onClearLoopPoint: (Char) -> Unit,
+    onClearAllLoops: () -> Unit,
+    onToggleLoopCycling: () -> Unit
 ) {
     when (selectedTab) {
         0 -> DspSlidersSection(
@@ -359,7 +461,7 @@ private fun ActiveRackModule(
             onBandChange = onEqBandChange,
             onResetEq = onResetEq
         )
-        else -> SpeedPitchSection(
+        2 -> SpeedPitchSection(
             speed = dspParams.playbackSpeed,
             pitchSemitones = dspParams.pitchSemitones,
             isLinked = dspParams.linkPitchAndSpeed,
@@ -367,6 +469,25 @@ private fun ActiveRackModule(
             onPitchChange = onPitchChange,
             onToggleLink = onToggleLinkPitchSpeed,
             onReset = onResetSpeedPitch
+        )
+        3 -> FxRackSection(
+            dspParams = dspParams,
+            onDriveChange = onDriveChange,
+            onBitCrushChange = onBitCrushChange,
+            onTremoloDepthChange = onTremoloDepthChange,
+            onTremoloRateChange = onTremoloRateChange,
+            onPhaserChange = onPhaserChange,
+            onFlangerChange = onFlangerChange,
+            onChorusChange = onChorusChange
+        )
+        else -> LoopRackSection(
+            loopState = loopState,
+            currentPositionMs = currentPositionMs,
+            durationMs = durationMs,
+            onSetPoint = onSetLoopPoint,
+            onClearPoint = onClearLoopPoint,
+            onClearAll = onClearAllLoops,
+            onToggleCycling = onToggleLoopCycling
         )
     }
 }
@@ -437,8 +558,14 @@ private fun ConsoleHeaderBar(
 private fun PresetSelectorSection(
     selectedPreset: StudioPreset,
     isBypassed: Boolean,
-    onSelectPreset: (StudioPreset) -> Unit
+    onSelectPreset: (StudioPreset) -> Unit,
+    userPresets: List<UserPreset>,
+    onSavePreset: (String) -> Unit,
+    onApplyPreset: (UserPreset) -> Unit,
+    onDeletePreset: (String) -> Unit
 ) {
+    var showSaveDialog by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -502,6 +629,386 @@ private fun PresetSelectorSection(
         Text(
             text = activePresetObj.description,
             style = MaterialTheme.typography.bodySmall,
+            color = TextMuted
+        )
+
+        // --- User presets: save the current rack, tap to recall, × to delete ---
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "MY PRESETS",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary
+            )
+            TextButton(
+                onClick = { showSaveDialog = true },
+                modifier = Modifier.testTag("save_preset_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Save,
+                    contentDescription = "Save preset",
+                    tint = StudioAmber,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("SAVE CURRENT", style = MaterialTheme.typography.labelSmall, color = StudioAmber)
+            }
+        }
+
+        if (userPresets.isEmpty()) {
+            Text(
+                text = "No saved presets yet — dial in the rack, tap SAVE CURRENT, then tap a preset to use it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                userPresets.forEach { preset ->
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(AcousticCyanDim.copy(alpha = 0.55f))
+                            .border(
+                                width = 1.dp,
+                                color = AcousticCyan.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(9.dp)
+                            )
+                            .clickable { onApplyPreset(preset) }
+                            .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+                            .testTag("user_preset_${preset.id}"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = preset.name,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 120.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Delete preset ${preset.name}",
+                            tint = TextMuted,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clickable { onDeletePreset(preset.id) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSaveDialog) {
+        var presetName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            containerColor = ConsoleSurface,
+            title = { Text("Save Rack Preset", color = TextPrimary) },
+            text = {
+                OutlinedTextField(
+                    value = presetName,
+                    onValueChange = { presetName = it },
+                    label = { Text("Preset name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSavePreset(presetName)
+                        showSaveDialog = false
+                    },
+                    modifier = Modifier.testTag("confirm_save_preset_button")
+                ) {
+                    Text("Save", color = StudioAmber)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun FxRackSection(
+    dspParams: DspParams,
+    onDriveChange: (Float) -> Unit,
+    onBitCrushChange: (Float) -> Unit,
+    onTremoloDepthChange: (Float) -> Unit,
+    onTremoloRateChange: (Float) -> Unit,
+    onPhaserChange: (Float) -> Unit,
+    onFlangerChange: (Float) -> Unit,
+    onChorusChange: (Float) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(ConsoleSurface)
+            .border(1.dp, HairlineBorder, RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "FX RACK • 0% = OFF",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary
+            )
+            Text(
+                text = "SAT • LO-FI • MOD",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted
+            )
+        }
+
+        DspParamSlider(
+            label = "Drive / Saturation",
+            value = dspParams.driveAmount,
+            valueRange = 0f..1f,
+            valueText = "${(dspParams.driveAmount * 100f).toInt()}%",
+            isBypassed = dspParams.isBypassed,
+            onValueChange = onDriveChange,
+            testTag = "slider_drive"
+        )
+        DspParamSlider(
+            label = "Bit Crusher",
+            value = dspParams.bitCrushAmount,
+            valueRange = 0f..1f,
+            valueText = "${(dspParams.bitCrushAmount * 100f).toInt()}%",
+            isBypassed = dspParams.isBypassed,
+            onValueChange = onBitCrushChange,
+            testTag = "slider_bit_crush"
+        )
+        DspParamSlider(
+            label = "Tremolo Depth",
+            value = dspParams.tremoloDepth,
+            valueRange = 0f..1f,
+            valueText = "${(dspParams.tremoloDepth * 100f).toInt()}%",
+            isBypassed = dspParams.isBypassed,
+            onValueChange = onTremoloDepthChange,
+            testTag = "slider_tremolo_depth"
+        )
+        DspParamSlider(
+            label = "Tremolo Rate",
+            value = dspParams.tremoloRateHz,
+            valueRange = 0.5f..14f,
+            valueText = String.format(Locale.US, "%.1f Hz", dspParams.tremoloRateHz),
+            isBypassed = dspParams.isBypassed,
+            onValueChange = onTremoloRateChange,
+            testTag = "slider_tremolo_rate"
+        )
+        DspParamSlider(
+            label = "Phaser",
+            value = dspParams.phaserAmount,
+            valueRange = 0f..1f,
+            valueText = "${(dspParams.phaserAmount * 100f).toInt()}%",
+            isBypassed = dspParams.isBypassed,
+            onValueChange = onPhaserChange,
+            testTag = "slider_phaser"
+        )
+        DspParamSlider(
+            label = "Flanger",
+            value = dspParams.flangerAmount,
+            valueRange = 0f..1f,
+            valueText = "${(dspParams.flangerAmount * 100f).toInt()}%",
+            isBypassed = dspParams.isBypassed,
+            onValueChange = onFlangerChange,
+            testTag = "slider_flanger"
+        )
+        DspParamSlider(
+            label = "Chorus",
+            value = dspParams.chorusAmount,
+            valueRange = 0f..1f,
+            valueText = "${(dspParams.chorusAmount * 100f).toInt()}%",
+            isBypassed = dspParams.isBypassed,
+            onValueChange = onChorusChange,
+            testTag = "slider_chorus"
+        )
+    }
+}
+
+@Composable
+private fun LoopRackSection(
+    loopState: LoopState,
+    currentPositionMs: Long,
+    durationMs: Long,
+    onSetPoint: (Char) -> Unit,
+    onClearPoint: (Char) -> Unit,
+    onClearAll: () -> Unit,
+    onToggleCycling: () -> Unit
+) {
+    val points = loopState.points
+    val anyPoint = points.a != null || points.b != null || points.c != null || points.d != null
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(ConsoleSurface)
+            .border(1.dp, HairlineBorder, RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "A/B/C/D LOOP",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary
+            )
+            if (anyPoint) {
+                TextButton(
+                    onClick = onClearAll,
+                    modifier = Modifier.testTag("clear_all_loops_button")
+                ) {
+                    Text("CLEAR ALL", style = MaterialTheme.typography.labelSmall, color = LimiterCoral)
+                }
+            }
+        }
+
+        Text(
+            text = "Cycle order is A→B, then C→D, then A→B again forever. Everything outside the loops is skipped.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextMuted
+        )
+
+        // Big cycle toggle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (loopState.cycling) StudioAmberDim else ModuleSurface)
+                .border(
+                    width = 1.5.dp,
+                    color = if (loopState.cycling) StudioAmber else HairlineBorder,
+                    shape = RoundedCornerShape(12.dp)
+                )
+                .clickable(onClick = onToggleCycling)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .testTag("loop_cycle_button"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (loopState.cycling) "CYCLING ON" else "CYCLING OFF",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (loopState.cycling) StudioAmber else TextPrimary
+                )
+                Text(
+                    text = if (loopState.cycling) {
+                        when (loopState.phase) {
+                            com.example.dsp.LoopPhase.AB -> "Now playing region A → B"
+                            com.example.dsp.LoopPhase.CD -> "Now playing region C → D"
+                        }
+                    } else {
+                        "Tap to loop A→B → C→D forever"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (loopState.cycling) StudioAmber else ElevatedModule)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = if (loopState.cycling) "RUN" else "IDLE",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (loopState.cycling) ObsidianBg else TextMuted
+                )
+            }
+        }
+
+        // A / B / C / D point rows
+        listOf(
+            'A' to points.a,
+            'B' to points.b,
+            'C' to points.c,
+            'D' to points.d
+        ).forEach { (letter, position) ->
+            val accent = if (letter == 'A' || letter == 'B') AcousticCyan else StudioAmber
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ModuleSurface)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(if (position != null) accent.copy(alpha = 0.22f) else ElevatedModule)
+                        .border(
+                            width = 1.dp,
+                            color = if (position != null) accent else HairlineBorder,
+                            shape = RoundedCornerShape(7.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = letter.toString(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (position != null) accent else TextMuted
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = position?.let { formatDurationMs(it) } ?: "—:——",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (position != null) TextPrimary else TextMuted,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = { onSetPoint(letter) },
+                    modifier = Modifier.testTag("set_loop_point_$letter")
+                ) {
+                    Text("SET", style = MaterialTheme.typography.labelSmall, color = accent)
+                }
+                if (position != null) {
+                    TextButton(
+                        onClick = { onClearPoint(letter) },
+                        modifier = Modifier.testTag("clear_loop_point_$letter")
+                    ) {
+                        Text("CLEAR", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = "Playhead: ${formatDurationMs(currentPositionMs)} / ${formatDurationMs(durationMs)}",
+            style = MaterialTheme.typography.labelSmall,
             color = TextMuted
         )
     }

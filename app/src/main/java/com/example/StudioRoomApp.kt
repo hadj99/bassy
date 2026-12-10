@@ -5,6 +5,8 @@ import com.example.data.DspPreferencesRepository
 import com.example.data.LocalAudioScanner
 import com.example.data.PlaylistRepository
 import com.example.data.StudioRoomDatabase
+import com.example.data.StudioSettingsStore
+import com.example.data.TrackAnalyzer
 import com.example.dsp.DspTelemetryCollector
 import com.example.dsp.StudioRoomDspEngine
 import com.example.playback.AudioRouteMonitor
@@ -21,6 +23,8 @@ class StudioRoomApp : Application() {
     val telemetryCollector by lazy { DspTelemetryCollector() }
     val dspEngine by lazy { StudioRoomDspEngine(telemetryCollector) }
     val dspPreferences by lazy { DspPreferencesRepository(this) }
+    val settingsStore by lazy { StudioSettingsStore(this) }
+    val trackAnalyzer by lazy { TrackAnalyzer(this) }
     val audioScanner by lazy { LocalAudioScanner(this) }
     val audioRouteMonitor by lazy { AudioRouteMonitor(this) }
     val database by lazy { StudioRoomDatabase.getInstance(this) }
