@@ -292,7 +292,7 @@ class StudioRoomDspEngine(
         val fc = centerHz.coerceIn(80f, sampleRate * 0.4f)
         for (i in 0 until 4) {
             // Slight per-section spread widens the notch spacing.
-            val sectionHz = (fc * (1.0 + i * 0.42)).coerceIn(80f, sampleRate * 0.4f)
+            val sectionHz = (fc * (1.0f + i * 0.42f)).coerceIn(80f, sampleRate * 0.4f)
             phaserApL[i].setFirstOrderAllPass(sampleRate, sectionHz)
             phaserApR[i].setFirstOrderAllPass(sampleRate, sectionHz)
         }

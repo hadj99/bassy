@@ -172,7 +172,7 @@ class StudioSettingsStore(private val context: Context) {
 
     private fun serializeAnalysisCache(cache: Map<String, TrackAnalysis>): String {
         val array = JSONArray()
-        cache.entries.takeLast(600).forEach { (uri, analysis) ->
+        cache.entries.toList().takeLast(600).forEach { (uri, analysis) ->
             array.put(JSONObject().apply {
                 put("uri", uri)
                 put("bpm", analysis.bpm)
