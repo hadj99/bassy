@@ -1,0 +1,59 @@
+name: Publish Release
+
+# Publishes the signed APK from dist/ as a GitHub Release when a v* tag is pushed.
+on:
+  push:
+    tags:
+      - 'v*'
+  # Fallback trigger: tag pushes occasionally fail to fire; dispatch manually
+  # with the tag name (e.g. gh workflow run release.yml -f tag=v1.1).
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to publish as a release'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Publish release with APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Newest version wins when several versions coexist in dist/
+          APK=$(ls dist/StudioRoomDSP-*.apk 2>/dev/null | grep -v '\.part_' | sort -V | tail -n1)
+          test -n "$APK" -a -f "$APK" || { echo "::error::APK missing from dist/"; exit 1; }
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          TAG="${{ github.event.inputs.tag }}"
+          if [ -z "$TAG" ]; then TAG="$GITHUB_REF_NAME"; fi
+          NOTES=$(cat <<EOF
+          StudioRoom DSP ${TAG} - local music player with real-time studio reference monitor simulation, crossfeed, early reflections, look-ahead limiter, A/B/C/D loop cycling, BPM & key identification, user presets, playlist cleanup and an extended FX rack.
+
+          **SHA-256:** \`$SHA\`
+          **Requires:** Android 7.0+ (minSdk 24)
+
+          **Install:** download on your phone, open the file, and allow "install unknown apps" if prompted.
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" dist/BUILD_INFO.txt --clobber
+          else
+            gh release create "$TAG" "$APK" dist/BUILD_INFO.txt \
+              --title "StudioRoom DSP ${TAG}" \
+              --notes "$NOTES"
+          fi
+          gh release view "$TAG" --json tagName,assets --jq '{tag: .tagName, assets: [.assets[] | {name: .name, size: .size}]}'
